@@ -158,6 +158,54 @@ def test_open_buy_requires_no_later_sell():
     assert pv.acik_alim(_sonuc(buy=[2]), 6) is None  # pencere dışında
 
 
+def _aday_sonuc(skorlar: list[float], kosul_tamam: bool = True, n: int = 15, eksik: str = "rsi") -> pd.DataFrame:
+    idx = pd.bdate_range("2026-11-02", periods=n)
+    df = pd.DataFrame({c: kosul_tamam for c in bluetsman.CONDITIONS}, index=idx)
+    df["ema_cross"] = False  # kesişim gerekmez
+    if not kosul_tamam:
+        df[[c for c in bluetsman.CONDITIONS if c != eksik]] = True
+    df["score"] = (list(skorlar) + [50.0] * n)[:n]
+    df["Open"] = np.linspace(100, 114, n)
+    df["Close"] = df["Open"] + 0.5
+    return df
+
+
+def test_candidate_needs_seven_conditions_and_score():
+    s = _aday_sonuc([80.0, 69.0, 70.0])
+    assert pv.aday_mi(s).tolist()[:3] == [True, False, True]
+    assert not pv.aday_mi(_aday_sonuc([90.0], kosul_tamam=False)).iloc[0]  # RSI koşulu eksik
+
+
+def test_todays_candidates_sorted_by_score():
+    son = {"A": _aday_sonuc([0] * 14 + [75.0]), "B": _aday_sonuc([0] * 14 + [88.0]),
+           "C": _aday_sonuc([0] * 14 + [95.0], kosul_tamam=False)}
+    adaylar = pv.gunun_adaylari(son)
+    assert [a["kod"] for a in adaylar] == ["B", "A"]
+    assert adaylar[0]["kosul"] == 7 and adaylar[0]["skor"] == 88.0 and adaylar[0]["once"] == 0
+
+
+def test_candidates_fall_back_to_recent_days():
+    # Son iki günde aday yok, 3. gün (2 bar önce) var: o günün adayı gösterilir
+    a = _aday_sonuc([0] * 12 + [82.0, 0, 0])
+    adaylar = pv.gunun_adaylari({"A": a})
+    assert adaylar[0]["once"] == 2 and adaylar[0]["skor"] == 82.0
+    assert adaylar[0]["degisim"] == pytest.approx((a["Close"].iloc[-1] / a["Close"].iloc[-3] - 1) * 100)
+    # Pencere dışındaysa (3 bar önce) aday yok
+    assert pv.gunun_adaylari({"A": _aday_sonuc([0] * 11 + [82.0, 0, 0, 0])}) == []
+
+
+def test_candidate_history_picks_top_score_and_measures_forward_return():
+    a = _aday_sonuc([80.0, 0.0, 0.0])
+    b = _aday_sonuc([90.0, 0.0, 75.0])
+    b["Close"] = b["Open"] - 1.0  # B'nin her kapanışı açılışın altında
+    g = pv.aday_gecmisi({"A": a, "B": b}, horizon=2)
+    # 0. gün: B (90) seçilir -> 1. gün açılış 101, 2. gün kapanış 101 -> %0 (artı sayılmaz)
+    # 2. gün: B (75) seçilir -> 3. gün açılış 103, 4. gün kapanış 103 -> %0
+    assert g["secim"] == 2 and g["arti_pct"] == 0.0
+    assert g["ortalama"] == pytest.approx(0.0)
+    assert pv.aday_gecmisi({"A": _aday_sonuc([], kosul_tamam=False)})["secim"] == 0
+
+
 def test_signal_history_marks_kinds_and_forward_return():
     s = _sonuc(buy=[0], kar_al=[3], sat=[9])
     gecmis = pv.sinyal_gecmisi(s, horizon=2)

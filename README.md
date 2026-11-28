@@ -61,6 +61,12 @@ Hisse Detay sekmesinin içinde, üç basit teknik sinyalin **geçmiş performans
   bu haftanın mumu cuma kapanışına kadar kesinleşmez (ön sinyal)
 
 ### 🔍 BIST 100 Tarama (açılış sekmesi)
+- **Günün Adayı** (günlük vade): Alım 1.2'nin kesişim dışındaki yedi koşulunu sağlayan ve skoru 70 ya da
+  üstü olan hisselerden en yüksek skorlusu; diğer adaylar altında listelenir. Tam alım sinyali BIST 100'de
+  ortalama 5-6 işlem gününde bir çıktığı için eklendi. Bugün aday yoksa son 3 işlem gününün adayı, o günden
+  bu yana değişimle gösterilir. Kartın altında kuralın son 2 yıldaki gerçek sonucu her gün yeniden hesaplanır
+  (ertesi gün açılıştan 10 işlem günü sonraki kapanış). 2021-2026 ölçümünde bu seçim BIST 100 ortalamasından
+  iyi gitmedi; yüksek olasılıklı bir fırsat olarak sunulmaz.
 - **Bugünün Alım Sinyalleri:** son mumda Alım 1.2 sinyali veren hisseler, skora göre kartlar halinde
   (skor, fiyat, günlük değişim, RSI, hacim katı, ADX)
 - **Bugünün Satış Sinyalleri:** son mumda Satım 1.2'nin SAT (kırmızı) ya da KAR AL (mavi) sinyali veren

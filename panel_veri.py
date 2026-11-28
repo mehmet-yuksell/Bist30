@@ -145,6 +145,63 @@ def acik_alim(sonuc: pd.DataFrame, son_bar: int) -> dict | None:
     return alim
 
 
+# ---------------------------------------------------------------------------
+# Günün adayı (günlük): Alım 1.2'nin kesişim dışındaki 7 koşulu + skor eşiği
+# ---------------------------------------------------------------------------
+# Alım 1.2 sinyali ortalama 5-6 işlem gününde bir çıktığı için, sinyal olmayan günlerde de bakılacak
+# bir aday gösterilir. Kural Mehmet'in seçimiyle (2026-11-28) geçmiş ölçümdeki V7'dir: 3 günlük
+# dönemlerin ~%94'ünde aday çıkar; seçilen hisse geçmişte BIST 100 ortalamasından iyi gitmedi.
+
+ADAY_MIN_SKOR = 70
+ADAY_KOSULLARI = tuple(c for c in bluetsman.CONDITIONS if c != "ema_cross")
+
+
+def aday_mi(sonuc: pd.DataFrame) -> pd.Series:
+    """Her bar için: kesişim dışındaki 7 koşul sağlanıyor ve Alım 1.2 skoru en az 70."""
+    return sonuc[list(ADAY_KOSULLARI)].astype(bool).all(axis=1) & (sonuc["score"] >= ADAY_MIN_SKOR)
+
+
+def gunun_adaylari(sonuclar: dict[str, pd.DataFrame], pencere: int = 3) -> list[dict]:
+    """En yeni adaylar, skora göre (yüksekten düşüğe). Son barda aday yoksa geriye doğru `pencere` bara
+    kadar bakılır; böylece en az `pencere` günde bir aday gösterilir.
+
+    Her biri: kod, skor, kosul (8 koşuldan kaçı), once (kaç bar önce), fiyat (aday günü kapanışı),
+    degisim (o günden son kapanışa %).
+    """
+    isaretler = {kod: aday_mi(s) for kod, s in sonuclar.items()}
+    for once in range(pencere):
+        adaylar = []
+        for kod, sonuc in sonuclar.items():
+            if len(sonuc) <= once or not bool(isaretler[kod].iloc[-1 - once]):
+                continue
+            satir = sonuc.iloc[-1 - once]
+            adaylar.append({
+                "kod": kod, "skor": float(satir["score"]), "once": once,
+                "kosul": int(sum(bool(satir[c]) for c in bluetsman.CONDITIONS)),
+                "fiyat": float(satir["Close"]),
+                "degisim": (float(sonuc["Close"].iloc[-1]) / float(satir["Close"]) - 1) * 100,
+            })
+        if adaylar:
+            return sorted(adaylar, key=lambda a: a["skor"], reverse=True)
+    return []
+
+
+def aday_gecmisi(sonuclar: dict[str, pd.DataFrame], horizon: int = 10) -> dict:
+    """Kural geçmişte her gün en yüksek skorlu adayı seçseydi: ertesi gün açılıştan `horizon` bar
+    sonraki kapanışa getiri. Döner: secim (sonuçlanan gün sayısı), arti_pct (artıda kapananların %'si),
+    ortalama (%)."""
+    skor = pd.DataFrame({k: s["score"].where(aday_mi(s)) for k, s in sonuclar.items()})
+    acilis = pd.DataFrame({k: s["Open"] for k, s in sonuclar.items()}).reindex(skor.index)
+    kapanis = pd.DataFrame({k: s["Close"] for k, s in sonuclar.items()}).reindex(skor.index)
+    getiri = (kapanis.shift(-horizon) / acilis.shift(-1) - 1) * 100
+    secili = skor.notna().any(axis=1)
+    secim = skor[secili].fillna(-1).idxmax(axis=1)
+    sonuc = pd.Series([getiri.at[t, kod] for t, kod in secim.items()], index=secim.index, dtype=float).dropna()
+    if sonuc.empty:
+        return {"secim": 0, "arti_pct": None, "ortalama": None}
+    return {"secim": int(len(sonuc)), "arti_pct": float((sonuc > 0).mean() * 100), "ortalama": float(sonuc.mean())}
+
+
 def sinyal_gecmisi(sonuc: pd.DataFrame, horizon: int = 10) -> pd.DataFrame:
     """Tüm alım ve satış sinyalleri (en yeni üstte): tur, skor, kapanış, `horizon` bar sonraki getiri %.
 

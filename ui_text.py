@@ -399,6 +399,21 @@ KF_NONE = {
     "orta": "Son 5 haftada satış sinyali gelmemiş alım sinyali yok.",
 }
 
+GA_TITLE = "Günün Adayı"
+GA_CAPTION = (
+    "Alım 1.2'nin kesişim dışındaki yedi koşulu bugün sağlanan ve skoru 70 ya da üstü olan hisselerden "
+    "en yüksek skorlusu. Tam alım sinyali (sekiz koşul) seyrek olduğu için her gün bakılacak bir aday verir."
+)
+GA_BADGE = "Günün adayı"
+GA_NONE = "Son 3 işlem gününde koşulları sağlayan aday yok"
+GA_OTHERS = "Diğer adaylar"
+GA_PAST = "Bugün koşulları sağlayan aday yok; aşağıdaki aday {when} seçildi (son 3 işlem günü içinde)."
+GA_SINCE = "Aday günü → şimdi"
+GA_CONDITIONS = "Koşul"
+GA_HISTORY = (
+    "Son 2 yılda bu kuralın her gün seçtiği aday ({n} seçim), ertesi gün açılıştan {h} işlem günü sonraki "
+    "kapanışa %{pct} oranında artıda kapandı; ortalama değişim {avg}."
+)
 SIGNAL_ADX = "ADX"
 SIGNAL_SELL_SCORE = "Satış skoru"
 SIGNAL_SELL_SCORE_VALUE = "{score} / 76"

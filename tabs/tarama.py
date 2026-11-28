@@ -36,6 +36,15 @@ from ui_text import (
     AL_CAPTION,
     AL_NONE,
     AL_TITLE,
+    GA_BADGE,
+    GA_CAPTION,
+    GA_CONDITIONS,
+    GA_HISTORY,
+    GA_NONE,
+    GA_OTHERS,
+    GA_PAST,
+    GA_SINCE,
+    GA_TITLE,
     KF_CAPTION,
     KF_NONE,
     KF_TITLE,
@@ -103,6 +112,8 @@ from ui_text import (
 SIGNAL_LOOKBACK = 10  # tablo ve "son 10 gün/hafta" için
 RECENT_BARS = 5       # kısa vade fırsatları ve son satış sinyalleri
 NO_SIGNAL = "—"
+GA_HORIZON = 10       # günün adayının geçmiş başarısı: kaç işlem günü sonra
+GA_OTHERS_MAX = 4     # günün adayının altında gösterilen diğer adaylar
 VADELER = (pv.KISA, pv.ORTA)
 SELL_STYLE = {"sat": (t.DOWN_TEXT, "down"), "kar_al": (t.ACCENT_TEXT, "accent")}
 
@@ -152,6 +163,7 @@ def _scan(data_key: str, _histories: dict) -> dict:
     """
     rows = []
     listeler = {v: {"alim": [], "satis": [], "satis_yakin": [], "firsat": []} for v in VADELER}
+    gunluk_sonuclar, temeller = {}, {}
     last_date, last_week = None, None
     for ticker, name in BIST100_TICKERS.items():
         df = _histories.get(ticker)
@@ -175,6 +187,10 @@ def _scan(data_key: str, _histories: dict) -> dict:
             else:
                 row[TR_COL_RSI] = round(float(sonuc["rsi_value"].iloc[-1]), 1)
                 row[TR_COL_VOLUME] = round(float(sonuc["volume_ratio"].iloc[-1]), 2)
+                gunluk_sonuclar[ticker] = sonuc
+                temeller[ticker] = {"ticker": ticker, "name": name, "price": price, "change": change,
+                                    "rsi": row[TR_COL_RSI], "volume_ratio": row[TR_COL_VOLUME],
+                                    "adx": float(sonuc["adx_value"].iloc[-1])}
             v = _vade_tarama(ticker, name, sonuc, price, change)
             satis = v["satis"]
             row[_col(TR_COL_SCORE, vade)] = round(v["skor"])
@@ -197,7 +213,9 @@ def _scan(data_key: str, _histories: dict) -> dict:
         liste["satis"].sort(key=lambda s: (oncelik.index(s["tur"]), -s["skor"]))
         liste["satis_yakin"].sort(key=lambda s: (s["once"], oncelik.index(s["tur"]), -s["skor"]))
         liste["firsat"].sort(key=lambda s: (s["once"], -s["skor"]))
-    return {"rows": pd.DataFrame(rows), "listeler": listeler, "last_date": last_date, "last_week": last_week}
+    adaylar = [{**temeller[a["kod"]], **a} for a in pv.gunun_adaylari(gunluk_sonuclar)]
+    return {"rows": pd.DataFrame(rows), "listeler": listeler, "last_date": last_date, "last_week": last_week,
+            "adaylar": adaylar, "aday_gecmisi": pv.aday_gecmisi(gunluk_sonuclar, GA_HORIZON)}
 
 
 # ---------------------------------------------------------------------------
@@ -224,6 +242,45 @@ def _render_status(data: feed.Feed, last_date, is_open: bool) -> None:
 # ---------------------------------------------------------------------------
 # Bölümler
 # ---------------------------------------------------------------------------
+
+def _render_aday(scan: dict, provisional: bool) -> None:
+    """Günün adayı (yalnızca günlük vade): Alım 1.2'nin 7 koşulunu ve skor 70+ şartını sağlayan en
+    yüksek skorlu hisse; altında diğer adaylar ve kuralın geçmişteki gerçek sonucu."""
+    section_title(GA_TITLE, GA_CAPTION)
+    adaylar = scan["adaylar"]
+    if not adaylar:
+        callout("empty", GA_NONE, None)
+    else:
+        a = adaylar[0]
+        gecmis = a["once"] > 0
+        if gecmis:
+            st.caption(GA_PAST.format(when=VADE_ONCE[pv.KISA].format(days=a["once"])))
+        rozet = VADE_ONCE[pv.KISA].format(days=a["once"]) if gecmis else (TS_PROVISIONAL_BADGE if provisional else None)
+        satirlar = [(GA_SINCE, f"{fmt_num(a['fiyat'], 2)} → {fmt_pct(a['degisim'])}")] if gecmis else []
+        signal_cards([{
+            "ticker": a["ticker"], "name": a["name"], "score": a["skor"],
+            "price": fmt_num(a["price"], 2), "change": a["change"],
+            "badge": f"{GA_BADGE} · {rozet}" if rozet else GA_BADGE, "badge_tone": "accent",
+            "rows": satirlar + [
+                (GA_CONDITIONS, f"{a['kosul']}/8"),
+                (TS_RSI, fmt_num(a["rsi"], 1)),
+                (TS_VOLUME, TS_VOLUME_VALUE.format(ratio=fmt_num(a["volume_ratio"], 2))),
+                (SIGNAL_ADX, fmt_num(a["adx"], 1)),
+            ],
+        }])
+        digerleri = adaylar[1:1 + GA_OTHERS_MAX]
+        if digerleri:
+            st.caption(GA_OTHERS)
+            tagged_list([
+                {"ticker": d["ticker"], "name": d["name"], "change": d["change"], "tags": [],
+                 "meta": f"skor {d['skor']:.0f} · {d['kosul']}/8 koşul · {fmt_num(d['price'], 2)}"}
+                for d in digerleri
+            ])
+    g = scan["aday_gecmisi"]
+    if g["secim"]:
+        st.caption(GA_HISTORY.format(n=g["secim"], h=GA_HORIZON, pct=fmt_num(g["arti_pct"], 0),
+                                     avg=fmt_pct(g["ortalama"])))
+
 
 def _render_alim(liste: dict, vade: str, provisional: bool) -> None:
     section_title(AL_TITLE[vade], AL_CAPTION)
@@ -473,6 +530,8 @@ def render(device: str, ctx: dict) -> None:
         st.caption(LIVE_SESSION_NOTE if is_open else LIVE_SETTLING_NOTE)
 
     liste = scan["listeler"][vade]
+    if vade == pv.KISA:
+        _render_aday(scan, provisional)
     _render_alim(liste, vade, provisional)
     _render_satis(liste, vade, provisional)
     _render_firsat(liste, vade)
