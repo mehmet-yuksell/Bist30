@@ -229,6 +229,49 @@ def test_candidate_history_picks_top_score_and_measures_forward_return():
     assert pv.aday_gecmisi({"A": _aday_sonuc([], kosul_tamam=False)})["secim"] == 0
 
 
+def test_cross_price_makes_emas_equal():
+    ema_h, ema_y = 98.0, 100.0
+    p = pv.kesisim_fiyati(ema_h, ema_y)
+    a_h, a_y = 2 / 14, 2 / 35
+    assert a_h * p + (1 - a_h) * ema_h == pytest.approx(a_y * p + (1 - a_y) * ema_y)
+
+
+def test_required_volume_meets_condition_exactly():
+    hacim = pd.Series(np.arange(1, 31, dtype=float) * 1000)
+    v = pv.gereken_hacim(hacim)
+    yeni = pd.concat([hacim, pd.Series([v])], ignore_index=True)
+    assert v == pytest.approx(1.05 * yeni.iloc[-20:].mean())
+
+
+def _sonuc_of(bars: pd.DataFrame) -> pd.DataFrame:
+    return pd.concat([bars, bluetsman.compute(bars)], axis=1)
+
+
+def test_trigger_found_the_bar_before_a_real_signal():
+    # 120 gün düşüş, ardından artan hacimli yükseliş: ilk sinyalden bir mum önce tetik bulunmalı
+    down = np.linspace(100, 70, 120)
+    up = 70 * 1.03 ** np.arange(1, 41)
+    close = pd.Series(np.concatenate([down, up]), index=pd.bdate_range("2025-01-01", periods=160))
+    vol = np.concatenate([np.full(120, 1e6), 1e6 * 1.1 ** np.arange(1, 41)])
+    bars = pd.DataFrame({"Open": close.shift(1).fillna(close.iloc[0]), "High": close * 1.01, "Low": close * 0.99,
+                         "Close": close, "Volume": vol})
+    k = int(np.argmax(bluetsman.compute(bars)["buy_signal"].to_numpy()))
+    assert k > 0
+    tetik = pv.sinyal_tetigi(_sonuc_of(bars.iloc[:k]))
+    assert tetik is not None
+    assert 0 <= tetik["artis"] <= pv.TETIK_MAX_ARTIS
+    assert tetik["skor"] > 0 and tetik["hacim_kat"] > 1
+    # Kesişim zaten olmuşsa (sinyal günü) yeni tetik yok
+    assert pv.sinyal_tetigi(_sonuc_of(bars.iloc[: k + 1])) is None
+    # Eksik koşul listesi: kesişimden sonra hesaplanmaz; hesaplanırsa yalnızca gerçek koşul adları içerir
+    assert pv.eksik_kosullar(_sonuc_of(bars.iloc[: k + 1])) is None
+    eksik = pv.eksik_kosullar(_sonuc_of(bars.iloc[:k]))
+    assert eksik is None or (eksik["eksik"] and set(eksik["eksik"]) <= set(bluetsman.CONDITIONS))
+    # Sürekli düşüşte (EMA 13 çok aşağıda) kesişim %5'ten uzak: ne tetik ne eksik listesi
+    dusus = bars.iloc[:110]
+    assert pv.sinyal_tetigi(_sonuc_of(dusus)) is None and pv.eksik_kosullar(_sonuc_of(dusus)) is None
+
+
 def test_signal_history_marks_kinds_and_forward_return():
     s = _sonuc(buy=[0], kar_al=[3], sat=[9])
     gecmis = pv.sinyal_gecmisi(s, horizon=2)

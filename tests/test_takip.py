@@ -77,7 +77,18 @@ def test_decision_summary_rules():
     assert g["kar"] == [("H2", "KAR AL sinyali, skor 45 (haftalık)")]
     assert g["al"] == [("N1", "alım sinyali, skor 75 (günlük)")]
     assert [k for k, _ in g["izle"]] == ["I1"]
-    assert set(g) == {"sat", "kar", "al", "izle"}
+    assert set(g) == {"sat", "kar", "al", "tetik", "izle"}
+
+
+def test_trigger_group_uses_session_state():
+    yarin = {"fiyat": 310.31, "hacim_kat": 1.08, "artis": 0.001, "skor": 90.0}
+    bugun = {"fiyat": 305.5, "hacim_kat": None, "artis": 0.01, "skor": 85.0}
+    v = _vade()
+    v["tetik"] = {"yarin": yarin, "bugun": bugun}
+    satirlar = [_satir("T1", kisa=v), _satir("T2", alis=100, kisa=dict(v))]  # elimdeki hisse girmez
+    g = tk.karar_ozeti(satirlar)
+    assert g["tetik"] == [("T1", "yarın kapanış ≥ 310.31 ve hacim ortalamanın ≥ 1.08 katı olursa alım sinyali (günlük)")]
+    assert tk.karar_ozeti(satirlar, seans=True)["tetik"] == [("T1", "bugün kapanış ≥ 305.50 olursa alım sinyali (günlük)")]
 
 
 def test_old_signals_do_not_trigger():

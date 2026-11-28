@@ -399,6 +399,31 @@ KF_NONE = {
     "orta": "Son 5 haftada satış sinyali gelmemiş alım sinyali yok.",
 }
 
+TT_TITLE = {False: "Yarın Sinyal Verebilir", True: "Bugün Kapanışta Sinyal Verebilir"}
+TT_CAPTION = (
+    "Alım 1.2 sinyaline bir mum kalan hisseler: gösterilen fiyatın üstünde kapanır ve hacim 20 günlük "
+    "ortalamanın gösterilen katını geçerse, sekiz koşulun hepsi sağlanır. Fiyat, EMA 13'ün EMA 34'ü yukarı "
+    "kesmesi için gereken kapanıştan hesaplanır; sinyale en yakın olan önce."
+)
+TT_NONE = {False: "Yarın sinyal verebilecek hisse yok (gereken kapanış %5'ten uzak ya da koşullar tutmuyor)",
+           True: "Bugün kapanışta sinyal verebilecek hisse yok"}
+TT_BADGE = "Sinyale 1 mum"
+TT_MISSING_TITLE = "Kesişime yakın ama bir koşulu tutmuyor (o koşul düzelmeden sinyal oluşmaz)"
+TT_MISSING_META = "kesişim için kapanış ≥ {price} ({pct})"
+TT_HISTORY = (
+    "Son 2 yılda (500 işlem günü) gerçek Alım 1.2 sinyallerinin %92'si bir akşam önce bu listedeydi; listedeki "
+    "hisselerin %19'u ertesi gün sinyal verdi. Gereken fiyattan alım emri, 10 işlem günü sonra BIST 100 "
+    "ortalamasından iyi sonuç vermedi."
+)
+TT_PRICE = "Gereken kapanış"
+TT_PRICE_VALUE = "≥ {price}"
+TT_DISTANCE = "Şu anki fiyattan"
+TT_VOLUME = "Gereken hacim"
+TT_VOLUME_VALUE = "ortalamanın ≥ {ratio}×"
+TT_SCORE = "Beklenen skor"
+BL_TRIGGER = {False: "Yarın sinyal için: kapanış ≥ {price} ({pct}) ve hacim ortalamanın ≥ {ratio}×.",
+              True: "Bugün kapanışta sinyal için: kapanış ≥ {price} (şu andan {pct}) ve hacim ortalamanın ≥ {ratio}×."}
+BL_TRIGGER_MISSING = "Kesişim için kapanış ≥ {price} ({pct}) yeterli ama şu koşul tutmuyor: {missing}."
 GA_TITLE = "Günün Adayı"
 GA_CAPTION = (
     "Alım 1.2'nin kesişim dışındaki yedi koşulu bugün sağlanan ve skoru 70 ya da üstü olan hisselerden "

@@ -9,6 +9,8 @@ yalnızca Bluetsman Alım 1.2 ve Satım 1.2'den, iki vade için ayrı ayrı):
 - Kâr almayı düşün: elimde ve KAR AL sinyali geldi.
 - Alımı değerlendir: elimde değil, alım sinyali geldi ve ardından satış sinyali gelmedi.
 - Takipte kal: EMA 13 EMA 34'ün %1'inden yakın ve alım skoru son 3 bardır yükseliyor (günlük).
+- Sinyale 1 mum: elimde değil ve günlük Alım 1.2 sinyali için gereken kapanış %5'ten yakın
+  (panel_veri.sinyal_tetigi; seans sürerken bugünkü kapanış için).
 """
 
 import json
@@ -29,6 +31,7 @@ GRUPLAR = {
     "sat": "🔴 Satışı değerlendir",
     "kar": "🟡 Kâr almayı düşün",
     "al": "🟢 Alımı değerlendir",
+    "tetik": "🔔 Sinyale 1 mum",
     "izle": "👀 Takipte kal",
 }
 
@@ -127,6 +130,8 @@ def vade_ozeti(sonuc: pd.DataFrame | None) -> dict | None:
         "sat": pv.son_satis(sonuc, SINYAL_PENCERESI),   # {tur, ad, once, skor, ...} ya da None
         "skor_artiyor": len(skorlar) == 3 and bool(skorlar[0] < skorlar[1] < skorlar[2]),
         "ema_yakin": yavas > 0 and abs(float(son["ema_fast"]) - yavas) / yavas < EMA_YAKINLIK,
+        # Bir sonraki mum için ve (seans sürerken) bugünkü mum için sinyal tetiği
+        "tetik": {"yarin": pv.sinyal_tetigi(sonuc), "bugun": pv.sinyal_tetigi(sonuc.iloc[:-1])},
     }
 
 
@@ -138,6 +143,7 @@ def satir(kayit: dict, df: pd.DataFrame | None) -> dict:
     close = df["Close"]
     fiyat = float(close.iloc[-1])
     out["fiyat"] = fiyat
+    out["tarih"] = pd.Timestamp(df.index[-1])
     out["degisim"] = float((close.iloc[-1] / close.iloc[-2] - 1) * 100)
     for vade in (pv.KISA, pv.ORTA):
         out[vade] = vade_ozeti(pv.analiz(df, vade))
@@ -151,8 +157,8 @@ def satir(kayit: dict, df: pd.DataFrame | None) -> dict:
 # Karar özeti
 # ---------------------------------------------------------------------------
 
-def karar_ozeti(satirlar: list[dict]) -> dict[str, list[tuple[str, str]]]:
-    """{grup: [(kod, neden)]}."""
+def karar_ozeti(satirlar: list[dict], seans: bool = False) -> dict[str, list[tuple[str, str]]]:
+    """{grup: [(kod, neden)]}. seans: bugünkü mum henüz kapanmadı (tetik bugünkü kapanış için)."""
     gruplar = {g: [] for g in GRUPLAR}
     for s in satirlar:
         if not s.get("veri"):
@@ -170,6 +176,11 @@ def karar_ozeti(satirlar: list[dict]) -> dict[str, list[tuple[str, str]]]:
             elif not sahip and v["acik_al"]:
                 gruplar["al"].append((kod, f"alım sinyali, skor {v['acik_al']['skor']:.0f} ({etiket})"))
         kisa = s.get(pv.KISA)
+        tetik = kisa and kisa.get("tetik", {}).get("bugun" if seans else "yarin")
+        if tetik and not sahip:
+            ne_zaman = "bugün" if seans else "yarın"
+            hacim = f" ve hacim ortalamanın ≥ {tetik['hacim_kat']:.2f} katı" if tetik.get("hacim_kat") else ""
+            gruplar["tetik"].append((kod, f"{ne_zaman} kapanış ≥ {tetik['fiyat']:.2f}{hacim} olursa alım sinyali (günlük)"))
         if kisa and kisa["ema_yakin"] and kisa["skor_artiyor"]:
             gruplar["izle"].append((kod, "EMA 13 ile EMA 34 kesişmeye yakın, alım skoru 3 gündür yükseliyor"))
     return gruplar

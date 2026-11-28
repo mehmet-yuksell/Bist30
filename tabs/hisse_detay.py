@@ -83,6 +83,8 @@ from ui_text import (
     BL_STATUS_TODAY,
     BL_STATUS_TODAY_PROVISIONAL,
     BL_TITLE,
+    BL_TRIGGER,
+    BL_TRIGGER_MISSING,
     BT_CAPTION,
     BT_COST_HELP,
     BT_COST_LABEL,
@@ -354,9 +356,24 @@ def _render_alim_karti(sonuc: pd.DataFrame, vade: str, provisional: bool) -> Non
     else:
         title = BL_STATUS_NONE[vade].format(days=SIGNAL_LOOKBACK)
     met = sum(bool(last[c]) for c in bluetsman.CONDITIONS)
+    satirlar = [BL_MET.format(met=met, total=len(bluetsman.CONDITIONS))]
+    if vade == pv.KISA:
+        # Seans sürerken bugünkü mum için (son mum kapanmadı), değilse bir sonraki mum için
+        kaynak = sonuc.iloc[:-1] if provisional else sonuc
+        fiyat = float(last["Close"])
+        tetik = pv.sinyal_tetigi(kaynak)
+        eksik = None if tetik else pv.eksik_kosullar(kaynak)
+        if tetik:
+            satirlar.append(BL_TRIGGER[provisional].format(
+                price=fmt_num(tetik["fiyat"], 2), pct=fmt_pct((tetik["fiyat"] / fiyat - 1) * 100),
+                ratio=fmt_num(tetik["hacim_kat"], 2) if tetik["hacim_kat"] else "—"))
+        elif eksik:
+            satirlar.append(BL_TRIGGER_MISSING.format(
+                price=fmt_num(eksik["fiyat"], 2), pct=fmt_pct((eksik["fiyat"] / fiyat - 1) * 100),
+                missing=", ".join(BL_ITEM_LABELS[k] for k in eksik["eksik"])))
     score_card(
         title=title,
-        subtitle_lines=[BL_MET.format(met=met, total=len(bluetsman.CONDITIONS))],
+        subtitle_lines=satirlar,
         score=float(last["score"]),
         score_label=BL_SCORE_LABEL,
         items=[(f"{_mark(bool(last[c]))} {BL_ITEM_LABELS[c]}", float(last[f"p_{c}"]), bluetsman.MAX_POINTS[c])

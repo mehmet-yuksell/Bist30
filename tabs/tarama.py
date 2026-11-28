@@ -37,6 +37,7 @@ from ui_text import (
     AL_CAPTION,
     AL_NONE,
     AL_TITLE,
+    BL_ITEM_LABELS,
     GA_BADGE,
     GA_CAPTION,
     GA_CONDITIONS,
@@ -69,6 +70,19 @@ from ui_text import (
     ST_RECENT_META,
     ST_RECENT_TITLE,
     ST_TITLE,
+    TT_BADGE,
+    TT_CAPTION,
+    TT_DISTANCE,
+    TT_HISTORY,
+    TT_MISSING_META,
+    TT_MISSING_TITLE,
+    TT_NONE,
+    TT_PRICE,
+    TT_PRICE_VALUE,
+    TT_SCORE,
+    TT_TITLE,
+    TT_VOLUME,
+    TT_VOLUME_VALUE,
     TR_AS_OF,
     TR_COL_BUY,
     TR_COL_CHANGE,
@@ -168,6 +182,10 @@ def _scan(data_key: str, _histories: dict) -> dict:
     rows = []
     listeler = {v: {"alim": [], "satis": [], "satis_yakin": [], "firsat": []} for v in VADELER}
     gunluk_sonuclar, temeller = {}, {}
+    # Sinyal tetikleri: "yarin" son mumdan sonraki mum için; "bugun" seans sürerken bugünkü mum için
+    # (son mum henüz kapanmadığından bir önceki mumdan hesaplanır).
+    tetikler = {"yarin": [], "bugun": []}
+    eksikler = {"yarin": [], "bugun": []}   # kesişime yakın ama tek koşulu tutmayanlar
     last_date, last_week = None, None
     for ticker, name in BIST100_TICKERS.items():
         df = _histories.get(ticker)
@@ -192,6 +210,14 @@ def _scan(data_key: str, _histories: dict) -> dict:
                 row[TR_COL_RSI] = round(float(sonuc["rsi_value"].iloc[-1]), 1)
                 row[TR_COL_VOLUME] = round(float(sonuc["volume_ratio"].iloc[-1]), 2)
                 gunluk_sonuclar[ticker] = sonuc
+                for anahtar, kaynak in (("yarin", sonuc), ("bugun", sonuc.iloc[:-1])):
+                    tetik = pv.sinyal_tetigi(kaynak)
+                    if tetik:
+                        tetikler[anahtar].append({"ticker": ticker, "name": name, "price": price, "change": change, **tetik})
+                        continue
+                    eksik = pv.eksik_kosullar(kaynak)
+                    if eksik and len(eksik["eksik"]) == 1:
+                        eksikler[anahtar].append({"ticker": ticker, "name": name, "price": price, "change": change, **eksik})
                 temeller[ticker] = {"ticker": ticker, "name": name, "price": price, "change": change,
                                     "rsi": row[TR_COL_RSI], "volume_ratio": row[TR_COL_VOLUME],
                                     "adx": float(sonuc["adx_value"].iloc[-1])}
@@ -220,7 +246,10 @@ def _scan(data_key: str, _histories: dict) -> dict:
     # Son 3 günde tam aday yoksa yakın adaylar: her gün en az bir hisse gösterilir.
     bulunan = pv.gunun_adaylari(gunluk_sonuclar) or pv.yakin_adaylar(gunluk_sonuclar)
     adaylar = [{**temeller[a["kod"]], **a} for a in bulunan]
+    for liste in (*tetikler.values(), *eksikler.values()):
+        liste.sort(key=lambda s: s["fiyat"] / s["price"])
     return {"rows": pd.DataFrame(rows), "listeler": listeler, "last_date": last_date, "last_week": last_week,
+            "tetikler": tetikler, "eksikler": eksikler,
             "adaylar": adaylar, "aday_gecmisi": pv.aday_gecmisi(gunluk_sonuclar, GA_HORIZON)}
 
 
@@ -248,6 +277,45 @@ def _render_status(data: feed.Feed, last_date, is_open: bool) -> None:
 # ---------------------------------------------------------------------------
 # Bölümler
 # ---------------------------------------------------------------------------
+
+def _render_tetik(scan: dict, provisional: bool) -> None:
+    """Sinyale bir mum kalan hisseler: hangi kapanış ve hacimle Alım 1.2 sinyali oluşur (yalnızca günlük).
+    Seans sürerken bugünkü kapanış için, değilse bir sonraki işlem günü için hesaplanır."""
+    anahtar = "bugun" if provisional else "yarin"
+    liste = scan["tetikler"][anahtar]
+    section_title(TT_TITLE[provisional], TT_CAPTION)
+    if not liste:
+        callout("empty", TT_NONE[provisional], None)
+    else:
+        _tetik_kartlari(liste)
+    eksikler = scan["eksikler"][anahtar]
+    if eksikler:
+        st.caption(TT_MISSING_TITLE)
+        tagged_list([
+            {"ticker": s["ticker"], "name": s["name"], "change": s["change"],
+             "tags": [(BL_ITEM_LABELS[k], "warn") for k in s["eksik"]],
+             "meta": TT_MISSING_META.format(price=fmt_num(s["fiyat"], 2), pct=fmt_pct((s["fiyat"] / s["price"] - 1) * 100))}
+            for s in eksikler
+        ])
+    st.caption(TT_HISTORY)
+
+
+def _tetik_kartlari(liste: list[dict]) -> None:
+    signal_cards([
+        {
+            "ticker": s["ticker"], "name": s["name"], "score": s["skor"],
+            "price": fmt_num(s["price"], 2), "change": s["change"],
+            "badge": TT_BADGE, "badge_tone": "accent",
+            "rows": [
+                (TT_PRICE, TT_PRICE_VALUE.format(price=fmt_num(s["fiyat"], 2))),
+                (TT_DISTANCE, fmt_pct((s["fiyat"] / s["price"] - 1) * 100)),
+                (TT_VOLUME, TT_VOLUME_VALUE.format(ratio=fmt_num(s["hacim_kat"], 2)) if s["hacim_kat"] else "—"),
+                (TT_SCORE, fmt_num(s["skor"], 0)),
+            ],
+        }
+        for s in liste
+    ])
+
 
 def _render_aday(scan: dict, provisional: bool) -> None:
     """Günün adayı (yalnızca günlük vade): Alım 1.2'nin 7 koşulunu ve skor 70+ şartını sağlayan en
@@ -550,6 +618,7 @@ def render(device: str, ctx: dict) -> None:
 
     liste = scan["listeler"][vade]
     if vade == pv.KISA:
+        _render_tetik(scan, gun_kesin_degil)
         _render_aday(scan, provisional)
     _render_alim(liste, vade, provisional)
     _render_satis(liste, vade, provisional)

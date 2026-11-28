@@ -146,6 +146,88 @@ def acik_alim(sonuc: pd.DataFrame, son_bar: int) -> dict | None:
 
 
 # ---------------------------------------------------------------------------
+# Sinyal tetiği: bir sonraki mumda Alım 1.2 sinyali için gereken kapanış ve hacim
+# ---------------------------------------------------------------------------
+# Sinyal, EMA 13'ün EMA 34'ü yukarı kestiği mumda oluşur; bu kesişimin hangi kapanışta olacağı bir
+# önceki mumdan bellidir (EMA'lar doğrusal güncellenir). O fiyattan başlayarak birkaç adım yukarı
+# denenir: sonraki mum o kapanışla ve ortalamanın üstünde hacimle gelseydi, sekiz koşulun hepsi
+# sağlanır mıydı (gösterge aynen bluetsman.compute ile hesaplanır)?
+
+TETIK_MAX_ARTIS = 0.05                       # bugünkü kapanıştan en fazla bu kadar yukarıdaki tetikler
+TETIK_ADIMLARI = (0.0, 0.01, 0.02, 0.03, 0.04, 0.05)
+TETIK_PAYI = 0.001                           # kesişimin kesin gerçekleşmesi için fiyata eklenen pay
+
+
+def kesisim_fiyati(ema_hizli: float, ema_yavas: float) -> float:
+    """Sonraki kapanış bu fiyatın üstündeyse EMA 13, EMA 34'ün üstüne çıkar."""
+    a_h = 2 / (bluetsman.EMA_FAST + 1)
+    a_y = 2 / (bluetsman.EMA_SLOW + 1)
+    return ((1 - a_y) * ema_yavas - (1 - a_h) * ema_hizli) / (a_h - a_y)
+
+
+def gereken_hacim(hacim: pd.Series) -> float:
+    """Sonraki mumun hacmi bundan büyükse hacim koşulu (20 mumluk ortalama x 1,05) sağlanır."""
+    m, n = bluetsman.VOLUME_MULTIPLIER, bluetsman.VOLUME_LENGTH
+    return m * float(hacim.iloc[-(n - 1):].sum()) / (n - m)
+
+
+def _baslangic(sonuc: pd.DataFrame) -> float | None:
+    """Kesişim için gereken kapanış (en az bugünkü kapanış); EMA 13 zaten üstteyse ya da %5'ten uzaksa None."""
+    son = sonuc.iloc[-1]
+    if float(son["ema_fast"]) > float(son["ema_slow"]):
+        return None
+    kapanis = float(son["Close"])
+    baslangic = max(kesisim_fiyati(float(son["ema_fast"]), float(son["ema_slow"])), kapanis) * (1 + TETIK_PAYI)
+    return baslangic if baslangic / kapanis - 1 <= TETIK_MAX_ARTIS else None
+
+
+def _sonraki_mum(sonuc: pd.DataFrame, fiyat: float, hacim: float) -> pd.Series:
+    """Sonraki mum bu kapanış ve hacimle gelseydi Alım 1.2'nin o mumdaki sonucu."""
+    bars = sonuc[OHLC + ["Volume"]]
+    kapanis = float(bars["Close"].iloc[-1])
+    mum = pd.DataFrame({"Open": [kapanis], "High": [max(kapanis, fiyat)], "Low": [min(kapanis, fiyat)],
+                        "Close": [fiyat], "Volume": [hacim]}, index=[bars.index[-1] + pd.offsets.BDay(1)])
+    return bluetsman.compute(pd.concat([bars, mum])).iloc[-1]
+
+
+def sinyal_tetigi(sonuc: pd.DataFrame) -> dict | None:
+    """Bir sonraki mumda Alım 1.2 sinyali için gereken en düşük kapanış (adımlı arama) ve hacim.
+
+    sonuc: analiz() çıktısı (günlük). EMA 13 zaten EMA 34'ün üstündeyse ya da gereken fiyat
+    %5'ten fazla yukarıdaysa None. Döner: fiyat, artis (oran), hacim, hacim_kat (20 mumluk
+    ortalamaya göre), skor (o kapanışta beklenen Alım 1.2 skoru).
+    """
+    baslangic = _baslangic(sonuc)
+    if baslangic is None:
+        return None
+    kapanis = float(sonuc["Close"].iloc[-1])
+    hacim = gereken_hacim(sonuc["Volume"])
+    for adim in TETIK_ADIMLARI:
+        fiyat = baslangic * (1 + adim)
+        if fiyat / kapanis - 1 > TETIK_MAX_ARTIS:
+            break
+        sim = _sonraki_mum(sonuc, fiyat, hacim * 1.01)
+        if bool(sim["buy_signal"]):
+            ortalama = float(sonuc["Volume"].iloc[-bluetsman.VOLUME_LENGTH:].mean())
+            return {"fiyat": fiyat, "artis": fiyat / kapanis - 1, "hacim": hacim,
+                    "hacim_kat": hacim / ortalama if ortalama else None, "skor": float(sim["score"])}
+    return None
+
+
+def eksik_kosullar(sonuc: pd.DataFrame) -> dict | None:
+    """Kesişim fiyatı %5 içinde ama o fiyatta (ortalamanın üstünde hacimle) sinyal oluşmuyorsa, eksik
+    kalan koşullar: {fiyat, artis, eksik: [koşul]}. Sinyal oluşuyorsa ya da uzaksa None."""
+    baslangic = _baslangic(sonuc)
+    if baslangic is None:
+        return None
+    sim = _sonraki_mum(sonuc, baslangic, gereken_hacim(sonuc["Volume"]) * 1.01)
+    eksik = [c for c in bluetsman.CONDITIONS if not bool(sim[c])]
+    if not eksik:
+        return None
+    return {"fiyat": baslangic, "artis": baslangic / float(sonuc["Close"].iloc[-1]) - 1, "eksik": eksik}
+
+
+# ---------------------------------------------------------------------------
 # Günün adayı (günlük): Alım 1.2'nin kesişim dışındaki 7 koşulu + skor eşiği
 # ---------------------------------------------------------------------------
 # Alım 1.2 sinyali ortalama 5-6 işlem gününde bir çıktığı için, sinyal olmayan günlerde de bakılacak

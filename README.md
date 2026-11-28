@@ -61,6 +61,17 @@ Hisse Detay sekmesinin içinde, üç basit teknik sinyalin **geçmiş performans
   bu haftanın mumu cuma kapanışına kadar kesinleşmez (ön sinyal)
 
 ### 🔍 BIST 100 Tarama (açılış sekmesi)
+- **Yarın Sinyal Verebilir** (günlük vade, seans sürerken "Bugün Kapanışta Sinyal Verebilir"): Alım 1.2
+  sinyaline bir mum kalan hisseler. EMA 13'ün EMA 34'ü yukarı kesmesi için gereken kapanış önceki mumdan
+  hesaplanır; o fiyattan başlayarak %5'e kadar yukarı denenir ve sonraki mum o kapanış ve ortalamanın üstünde
+  hacimle gelseydi sekiz koşulun hepsinin sağlanıp sağlanmadığı göstergenin kendisiyle hesaplanır. Kartta gereken
+  kapanış, şu anki fiyattan uzaklık, gereken hacim (20 günlük ortalamanın katı) ve beklenen skor yazar. Kesişime
+  yakın ama tek koşulu tutmayan hisseler (ör. ADX > 20) eksik koşuluyla ayrıca listelenir. Ölçüm (son 500 işlem
+  günü): gerçek sinyallerin %92'si bir akşam önce listedeydi; listedekilerin %19'u ertesi gün sinyal verdi;
+  gereken fiyattan alım emri 10 gün sonra BIST 100 ortalamasından iyi sonuç vermedi. Aynı bilgi Hisse Detay'daki
+  Alım 1.2 kartında ve Takip Listem'in karar özetinde ("🔔 Sinyale 1 mum") de görünür.
+- Tarama ve Takip Listem tablolarında bir hücreye tıklayınca hisse Hisse Detay'da açılır; telefon listesi ve
+  kartlardaki hisse kodları da Hisse Detay'a götüren bağlantıdır.
 - **Günün Adayı** (günlük vade): Alım 1.2'nin kesişim dışındaki yedi koşulunu sağlayan ve skoru 70 ya da
   üstü olan hisselerden en yüksek skorlusu; diğer adaylar altında listelenir. Tam alım sinyali BIST 100'de
   ortalama 5-6 işlem gününde bir çıktığı için eklendi. Bugün aday yoksa son 3 işlem gününün adayı, o günden

@@ -166,7 +166,9 @@ def _yedek(liste: list[dict]) -> None:
 
 def _karar_ozeti(satirlar: list[dict]) -> None:
     section_title(TK_SUMMARY_TITLE, TK_SUMMARY_CAPTION)
-    gruplar = takip.karar_ozeti(satirlar)
+    seans = bool(satirlar) and any(
+        s.get("veri") and market.provisional(market.now(), s["tarih"].date()) for s in satirlar if s.get("tarih") is not None)
+    gruplar = takip.karar_ozeti(satirlar, seans)
     dolu = {g: v for g, v in gruplar.items() if v}
     if not dolu:
         callout("empty", None, TK_SUMMARY_NONE)
