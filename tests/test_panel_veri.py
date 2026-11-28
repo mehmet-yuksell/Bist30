@@ -194,6 +194,29 @@ def test_candidates_fall_back_to_recent_days():
     assert pv.gunun_adaylari({"A": _aday_sonuc([0] * 11 + [82.0, 0, 0, 0])}) == []
 
 
+def test_near_candidates_prefer_uptrend_then_conditions_then_score():
+    def son(kosullar: set[str], skor: float, trend: bool = True) -> pd.DataFrame:
+        df = _aday_sonuc([skor] * 15, kosul_tamam=False)
+        for c in bluetsman.CONDITIONS:
+            df[c] = c in kosullar
+        for c in ("price_above", "supertrend"):
+            df[c] = trend
+        df["ema_fast"], df["ema_slow"] = (2.0, 1.0) if trend else (1.0, 2.0)
+        return df
+
+    trend = {"price_above", "supertrend"}
+    adaylar = pv.yakin_adaylar({
+        "A": son(trend | {"rsi"}, 40.0),
+        "B": son(trend | {"rsi", "macd"}, 30.0),     # daha çok koşul, daha düşük skor -> önce
+        "C": son(trend | {"rsi", "macd"}, 35.0),
+        "D": son({"rsi", "macd", "adx", "volume"}, 90.0, trend=False),  # trendi aşağı: dışarıda
+    })
+    assert [a["kod"] for a in adaylar] == ["C", "B", "A"]
+    assert adaylar[0]["yakin"] and adaylar[0]["kosul"] == 4 and adaylar[0]["once"] == 0
+    # Trendi yukarı hisse yoksa yine de en az bir aday döner
+    assert pv.yakin_adaylar({"D": son({"rsi"}, 90.0, trend=False)})[0]["kod"] == "D"
+
+
 def test_candidate_history_picks_top_score_and_measures_forward_return():
     a = _aday_sonuc([80.0, 0.0, 0.0])
     b = _aday_sonuc([90.0, 0.0, 75.0])

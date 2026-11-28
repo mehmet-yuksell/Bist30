@@ -40,6 +40,8 @@ from ui_text import (
     GA_CAPTION,
     GA_CONDITIONS,
     GA_HISTORY,
+    GA_NEAR,
+    GA_NEAR_BADGE,
     GA_NONE,
     GA_OTHERS,
     GA_PAST,
@@ -213,7 +215,9 @@ def _scan(data_key: str, _histories: dict) -> dict:
         liste["satis"].sort(key=lambda s: (oncelik.index(s["tur"]), -s["skor"]))
         liste["satis_yakin"].sort(key=lambda s: (s["once"], oncelik.index(s["tur"]), -s["skor"]))
         liste["firsat"].sort(key=lambda s: (s["once"], -s["skor"]))
-    adaylar = [{**temeller[a["kod"]], **a} for a in pv.gunun_adaylari(gunluk_sonuclar)]
+    # Son 3 günde tam aday yoksa yakın adaylar: her gün en az bir hisse gösterilir.
+    bulunan = pv.gunun_adaylari(gunluk_sonuclar) or pv.yakin_adaylar(gunluk_sonuclar)
+    adaylar = [{**temeller[a["kod"]], **a} for a in bulunan]
     return {"rows": pd.DataFrame(rows), "listeler": listeler, "last_date": last_date, "last_week": last_week,
             "adaylar": adaylar, "aday_gecmisi": pv.aday_gecmisi(gunluk_sonuclar, GA_HORIZON)}
 
@@ -253,14 +257,18 @@ def _render_aday(scan: dict, provisional: bool) -> None:
     else:
         a = adaylar[0]
         gecmis = a["once"] > 0
-        if gecmis:
+        yakin = a.get("yakin", False)
+        if yakin:
+            st.caption(GA_NEAR.format(kosul=a["kosul"]))
+        elif gecmis:
             st.caption(GA_PAST.format(when=VADE_ONCE[pv.KISA].format(days=a["once"])))
         rozet = VADE_ONCE[pv.KISA].format(days=a["once"]) if gecmis else (TS_PROVISIONAL_BADGE if provisional else None)
+        ad = GA_NEAR_BADGE if yakin else GA_BADGE
         satirlar = [(GA_SINCE, f"{fmt_num(a['fiyat'], 2)} → {fmt_pct(a['degisim'])}")] if gecmis else []
         signal_cards([{
             "ticker": a["ticker"], "name": a["name"], "score": a["skor"],
             "price": fmt_num(a["price"], 2), "change": a["change"],
-            "badge": f"{GA_BADGE} · {rozet}" if rozet else GA_BADGE, "badge_tone": "accent",
+            "badge": f"{ad} · {rozet}" if rozet else ad, "badge_tone": "warn" if yakin else "accent",
             "rows": satirlar + [
                 (GA_CONDITIONS, f"{a['kosul']}/8"),
                 (TS_RSI, fmt_num(a["rsi"], 1)),

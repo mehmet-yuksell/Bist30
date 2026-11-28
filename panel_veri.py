@@ -186,6 +186,25 @@ def gunun_adaylari(sonuclar: dict[str, pd.DataFrame], pencere: int = 3) -> list[
     return []
 
 
+def yakin_adaylar(sonuclar: dict[str, pd.DataFrame]) -> list[dict]:
+    """Son 3 günde tam aday yoksa: bugün trendi yukarı olan (fiyat > EMA 34, EMA 13 > EMA 34, Supertrend
+    yukarı) hisseler, aday koşullarından en çoğunu sağlayan ve skoru en yüksek olan önce. Trendi yukarı
+    hisse yoksa tüm hisseler skora göre. Böylece her gün en az bir aday gösterilir. Her biri
+    gunun_adaylari ile aynı alanlar + yakin=True."""
+    satirlar = []
+    for kod, sonuc in sonuclar.items():
+        son = sonuc.iloc[-1]
+        satirlar.append({
+            "kod": kod, "skor": float(son["score"]), "once": 0, "yakin": True,
+            "kosul": int(sum(bool(son[c]) for c in bluetsman.CONDITIONS)),
+            "aday_kosul": int(sum(bool(son[c]) for c in ADAY_KOSULLARI)),
+            "trend": bool(son["price_above"]) and bool(son["supertrend"]) and float(son["ema_fast"]) > float(son["ema_slow"]),
+            "fiyat": float(son["Close"]), "degisim": 0.0,
+        })
+    trendli = [s for s in satirlar if s["trend"]] or satirlar
+    return sorted(trendli, key=lambda s: (s["aday_kosul"], s["skor"]), reverse=True)
+
+
 def aday_gecmisi(sonuclar: dict[str, pd.DataFrame], horizon: int = 10) -> dict:
     """Kural geçmişte her gün en yüksek skorlu adayı seçseydi: ertesi gün açılıştan `horizon` bar
     sonraki kapanışa getiri. Döner: secim (sonuçlanan gün sayısı), arti_pct (artıda kapananların %'si),

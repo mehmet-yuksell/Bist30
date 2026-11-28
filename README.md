@@ -64,7 +64,9 @@ Hisse Detay sekmesinin içinde, üç basit teknik sinyalin **geçmiş performans
 - **Günün Adayı** (günlük vade): Alım 1.2'nin kesişim dışındaki yedi koşulunu sağlayan ve skoru 70 ya da
   üstü olan hisselerden en yüksek skorlusu; diğer adaylar altında listelenir. Tam alım sinyali BIST 100'de
   ortalama 5-6 işlem gününde bir çıktığı için eklendi. Bugün aday yoksa son 3 işlem gününün adayı, o günden
-  bu yana değişimle gösterilir. Kartın altında kuralın son 2 yıldaki gerçek sonucu her gün yeniden hesaplanır
+  bu yana değişimle gösterilir; o günlerde de yoksa trendi yukarı olan (fiyat > EMA 34, EMA 13 > EMA 34,
+  Supertrend yukarı) hisselerden koşulların en çoğunu sağlayan "Yakın aday" olarak, kaç koşulun sağlandığıyla
+  gösterilir. Böylece her gün en az bir aday vardır. Kartın altında kuralın son 2 yıldaki gerçek sonucu her gün yeniden hesaplanır
   (ertesi gün açılıştan 10 işlem günü sonraki kapanış). 2021-2026 ölçümünde bu seçim BIST 100 ortalamasından
   iyi gitmedi; yüksek olasılıklı bir fırsat olarak sunulmaz.
 - **Bugünün Alım Sinyalleri:** son mumda Alım 1.2 sinyali veren hisseler, skora göre kartlar halinde

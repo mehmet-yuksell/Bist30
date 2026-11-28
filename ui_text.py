@@ -405,10 +405,15 @@ GA_CAPTION = (
     "en yüksek skorlusu. Tam alım sinyali (sekiz koşul) seyrek olduğu için her gün bakılacak bir aday verir."
 )
 GA_BADGE = "Günün adayı"
-GA_NONE = "Son 3 işlem gününde koşulları sağlayan aday yok"
+GA_NONE = "Bugün gösterilecek aday yok"
 GA_OTHERS = "Diğer adaylar"
 GA_PAST = "Bugün koşulları sağlayan aday yok; aşağıdaki aday {when} seçildi (son 3 işlem günü içinde)."
 GA_SINCE = "Aday günü → şimdi"
+GA_NEAR = (
+    "Son 3 işlem gününde tam aday yok. Trendi yukarı olan hisselerden koşulların en çoğunu sağlayan en "
+    "güçlüsü gösteriliyor: Alım 1.2'nin 8 koşulundan {kosul} tanesi sağlanıyor."
+)
+GA_NEAR_BADGE = "Yakın aday"
 GA_CONDITIONS = "Koşul"
 GA_HISTORY = (
     "Son 2 yılda bu kuralın her gün seçtiği aday ({n} seçim), ertesi gün açılıştan {h} işlem günü sonraki "
