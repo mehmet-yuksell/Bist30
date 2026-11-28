@@ -53,7 +53,9 @@ from ui_text import (
     KF_NONE,
     KF_TITLE,
     LIVE_CLOSED,
+    LIVE_HISTORY_MISSING,
     LIVE_LAST_DATA,
+    LIVE_LOADING,
     LIVE_MARKET,
     LIVE_OPEN,
     LIVE_REFRESH,
@@ -198,8 +200,9 @@ def _scan(data_key: str, _histories: dict) -> dict:
 
         row = {TR_COL_TICKER: ticker, TR_COL_COMPANY: name, TR_COL_PRICE: round(price, 2),
                TR_COL_CHANGE: round(change, 2), TR_COL_RSI: None, TR_COL_VOLUME: None}
+        sonuclar = pv.analizler(df)
         for vade in VADELER:
-            sonuc = pv.analiz(df, vade)
+            sonuc = sonuclar[vade]
             if sonuc is None:
                 row.update({_col(TR_COL_SCORE, vade): None, _col(TR_COL_BUY, vade): NO_SIGNAL,
                             _col(TR_COL_SELL, vade): NO_SIGNAL, f"_once_{vade}": None, f"_sat_{vade}": None})
@@ -590,12 +593,13 @@ def render(device: str, ctx: dict) -> None:
     loading = st.empty()
     loading.html(skeleton_html("list"))
     try:
-        data = feed.batch(tickers)
+        with st.spinner(LIVE_LOADING):
+            data = feed.batch(tickers)
     except DataFetchError as exc:
         loading.empty()
         error_state(str(exc), key="tr_retry")
         return
-    scan = _scan(data.fetched_at.isoformat(), data.data)
+    scan = _scan(data.key, data.data)
     loading.empty()
 
     table_df, last_date = scan["rows"], scan["last_date"]
@@ -611,6 +615,8 @@ def render(device: str, ctx: dict) -> None:
     provisional = gun_kesin_degil if vade == pv.KISA else (gun_kesin_degil or hafta_yarim)
 
     _render_status(data, last_date, is_open)
+    if data.history < len(data.data):
+        st.caption(LIVE_HISTORY_MISSING.format(count=len(data.data) - data.history))
     if vade == pv.ORTA and hafta_yarim:
         st.caption(VADE_WEEK_NOTE)
     elif gun_kesin_degil:

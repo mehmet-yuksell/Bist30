@@ -145,8 +145,8 @@ def satir(kayit: dict, df: pd.DataFrame | None) -> dict:
     out["fiyat"] = fiyat
     out["tarih"] = pd.Timestamp(df.index[-1])
     out["degisim"] = float((close.iloc[-1] / close.iloc[-2] - 1) * 100)
-    for vade in (pv.KISA, pv.ORTA):
-        out[vade] = vade_ozeti(pv.analiz(df, vade))
+    for vade, sonuc in pv.analizler(df).items():
+        out[vade] = vade_ozeti(sonuc)
     if elimde(kayit):
         out["kz_pct"] = (fiyat / kayit["alis"] - 1) * 100
         out["kz_tl"] = (fiyat - kayit["alis"]) * kayit["adet"] if kayit.get("adet") else None

@@ -16,6 +16,10 @@ import bluetsman
 
 KISA, ORTA = "kisa", "orta"
 MIN_BARS = {KISA: 60, ORTA: 40}  # EMA 34 + ADX ısınması için en az bu kadar bar
+TARAMA_BARLARI = {KISA: 500, ORTA: 260}  # analiz(kirp=True) sonucunda kalan son barlar (~2 / ~5 yıl)
+# Satım 1.2'nin hacim ortalaması son 20 satış sinyalini kullanır; BIST 100'de bu 20 sinyal günlükte en
+# fazla ~9 yıla yayıldı (2026-11 ölçümü: 10 yılla hesap tüm geçmişle aynı etiketleri verdi).
+GUNLUK_GECMIS = 2600
 OHLC = ["Open", "High", "Low", "Close"]
 SATIS_TURLERI = (("sat", "SAT"), ("kar_al", "KAR AL"))  # öncelik sırası
 SATIS_ONEKI = "s_"
@@ -72,14 +76,31 @@ def haftalik(df: pd.DataFrame) -> pd.DataFrame:
     return h.dropna(subset=["Close"])
 
 
-def analiz(df: pd.DataFrame, vade: str) -> pd.DataFrame | None:
-    """Vadenin barları + Alım 1.2 sütunları + Satım 1.2 sütunları ('s_' önekli); veri azsa None."""
-    bars = girdi(df)
+def analiz(df: pd.DataFrame, vade: str, kirp: bool = True) -> pd.DataFrame | None:
+    """Vadenin barları + Alım 1.2 sütunları + Satım 1.2 sütunları ('s_' önekli); veri azsa None.
+
+    Haftalık göstergeler verilen geçmişin tamamıyla, günlükler kirp=True iken son GUNLUK_GECMIS günle
+    hesaplanır (kirp=False: tamamı). kirp=True ise yalnızca son TARAMA_BARLARI bar döner (tarama ve
+    takip listesi için yeterli, sonraki hesaplar hızlı kalır).
+    """
+    return _analiz(girdi(df), vade, kirp)
+
+
+def analizler(df: pd.DataFrame, kirp: bool = True) -> dict[str, pd.DataFrame | None]:
+    """İki vade birden (girdi bir kez hazırlanır): {KISA: analiz, ORTA: analiz}."""
+    gunluk = girdi(df)
+    return {vade: _analiz(gunluk, vade, kirp) for vade in (KISA, ORTA)}
+
+
+def _analiz(gunluk: pd.DataFrame, vade: str, kirp: bool) -> pd.DataFrame | None:
     if vade == ORTA:
-        bars = haftalik(bars)
+        bars = haftalik(gunluk)
+    else:
+        bars = gunluk.iloc[-GUNLUK_GECMIS:] if kirp else gunluk
     if len(bars) < MIN_BARS[vade]:
         return None
-    return pd.concat([bars, bluetsman.compute(bars), bluetsman.compute_sell(bars).add_prefix(SATIS_ONEKI)], axis=1)
+    sonuc = pd.concat([bars, bluetsman.compute(bars), bluetsman.compute_sell(bars).add_prefix(SATIS_ONEKI)], axis=1)
+    return sonuc.iloc[-TARAMA_BARLARI[vade]:] if kirp else sonuc
 
 
 def hafta_tamamlandi(son_gunluk: pd.Timestamp, son_hafta: pd.Timestamp) -> bool:

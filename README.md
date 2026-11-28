@@ -105,7 +105,10 @@ karşılaştırmaları Pine'daki gibi yanlış döner.
 - **Satım 1.2:** Supertrend (ATR 10, çarpan 2,5) yukarıyken EMA 5'in EMA 13'ü aşağı kestiği mumda satış
   sinyali oluşur. Skor: RSI > 50 (10), hacim (10), 2 mumluk momentum > 0 (15), MACD histogramı > 0 (6),
   ADX(7) > 20 (15), kesişim (10), Supertrend (10); en fazla 76. **SAT:** skor 61 ve üstü, **KAR AL:**
-  40-60.
+  40-60. Pine kodunda hacim ortalaması (`ta.sma(volume, 20)`) `if` bloğunun içinde çağrıldığı için
+  yalnızca sinyal mumlarında hesaplanır: hacim, son 20 *satış sinyali mumunun* ortalamasıyla
+  karşılaştırılır (`bluetsman.signal_bar_volume`). Bu ortalama yıllara yayıldığı için hesaplar 2000'den
+  bu yana günlük veriyle yapılır (günde bir kez indirilir, `feed.histories`).
 - Hisse Detay'da grafik işaretleri Pine'daki gibidir: alım mumun altında mavi ▲, KAR AL mumun üstünde
   mavi ▲, SAT mumun üstünde kırmızı ▼. Altında Alım 1.2'nin sekiz koşulu (✓/✗ ve puan), Satım 1.2'nin
   bugünkü koşulları ve seçili aralıktaki geçmiş sinyaller (10 mum sonraki değişimle) yer alır.
@@ -250,9 +253,10 @@ ile sıfırdan yazılmıştır.
 ## Sınırlamalar
 
 - **TradingView ile küçük farklar olabilir.** Hesaplar Pine ile aynıdır, ancak EMA ve Supertrend gibi
-  önceki değere bağlı göstergeler veri başlangıcına duyarlıdır: tarama son ~2 yılın verisiyle,
-  TradingView ise hissenin tüm geçmişiyle başlar. Yahoo ile TradingView'in hacim ve fiyat verisi de
-  birebir aynı olmayabilir.
+  önceki değere bağlı göstergeler veri başlangıcına duyarlıdır: panel Yahoo'daki ilk günden (en erken
+  2000) başlar, TradingView'in verisi bazı hisselerde daha eskidir. Haftalık Satım 1.2'de son 20 satış
+  sinyali 20 yıla yayılabildiği için en çok burada fark çıkabilir. Uzun geçmiş inemezse panel son 2 yılla
+  çalışır. Yahoo ile TradingView'in hacim ve fiyat verisi de birebir aynı olmayabilir.
 - **Sinyaller nadirdir.** Alım 1.2 sekiz koşulun aynı mumda sağlanmasını ister; birçok günde BIST 100'de
   hiç sinyal oluşmaz. Satım 1.2'de skoru 40'ın altında kalan satış kesişimleri göstergede işaretlenmez.
 - **BIST 100 listesi elle güncellenir.** Endeks bileşenleri üç ayda bir

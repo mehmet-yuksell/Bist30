@@ -279,3 +279,14 @@ def test_signal_history_marks_kinds_and_forward_return():
     assert list(gecmis["score"]) == [66.0, 45.0, 80.0]
     assert gecmis["forward_return"].iloc[2] == pytest.approx((102 / 100 - 1) * 100)
     assert gecmis["forward_return"].iloc[0] == pytest.approx((111 / 109 - 1) * 100)
+
+
+def test_both_horizons_at_once_and_trimming():
+    df = _random_walk(1200)
+    birlikte = pv.analizler(df)
+    assert birlikte[pv.KISA].equals(pv.analiz(df, pv.KISA)) and birlikte[pv.ORTA].equals(pv.analiz(df, pv.ORTA))
+    assert len(birlikte[pv.KISA]) == pv.TARAMA_BARLARI[pv.KISA]
+    tam = pv.analiz(df, pv.KISA, kirp=False)
+    assert len(tam) == 1200
+    # Kırpılmış sonuç, tüm geçmişle hesaplanan sonucun son barlarıyla aynıdır
+    assert birlikte[pv.KISA]["score"].equals(tam["score"].iloc[-pv.TARAMA_BARLARI[pv.KISA]:])

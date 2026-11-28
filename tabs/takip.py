@@ -239,7 +239,7 @@ def render(device: str, ctx: dict) -> None:
         loading.empty()
         error_state(str(exc), key="tk_retry")
         return
-    satirlar = _satirlar(data.fetched_at.isoformat(), takip.json_yaz(liste), data.data)
+    satirlar = _satirlar(data.key, takip.json_yaz(liste), data.data)
     loading.empty()
 
     _karar_ozeti(satirlar)

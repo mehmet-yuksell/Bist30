@@ -587,15 +587,20 @@ def render(device: str, ctx: dict) -> None:
         loading.empty()
         error_state(str(exc), key="hd_retry")
         return
+    gecmis = feed.histories((ticker,)).get(ticker)
     loading.empty()
     df = data.data
     ctx["last_dates"].append(df.index[-1])
     if data.stale:
         callout("warn", None, LIVE_STALE.format(minutes=data.age_minutes()))
 
-    # Bluetsman göstergeleri her zaman TL fiyatla hesaplanır (bölünme onarımlı, panel_veri.girdi).
+    # Bluetsman göstergeleri her zaman TL fiyatla (bölünme onarımlı, panel_veri.girdi) ve Tarama'daki
+    # gibi 2000'den bu yana geçmişle hesaplanır; ekranda yalnızca seçilen tarih aralığı gösterilir.
     df_tl = df
-    sonuc = pv.analiz(df_tl, vade)
+    sonuc = pv.analiz(feed.with_history(df_tl, gecmis), vade, kirp=False)
+    if sonuc is not None:
+        sonuc = sonuc[sonuc.index >= pd.Timestamp(start_date)]
+        sonuc = sonuc if len(sonuc) else None
     hafta_yarim = vade == pv.ORTA and sonuc is not None and not pv.hafta_tamamlandi(df_tl.index[-1], sonuc.index[-1])
     provisional = market.provisional(market.now(), df_tl.index[-1].date()) or hafta_yarim
 

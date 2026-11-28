@@ -224,6 +224,11 @@ LIVE_CLOSED = "Kapalı"
 LIVE_REFRESH = "Şimdi yenile"
 LIVE_REFRESH_WAIT = "Veri en fazla 2 dakikada bir yenilenebilir. {seconds} sn sonra tekrar deneyin."
 LIVE_STALE = "Veri güncellenemedi, {minutes} dakika önceki veri gösteriliyor."
+LIVE_HISTORY_MISSING = (
+    "{count} hissenin 2000'den bu yana geçmişi şu an Yahoo'dan inmedi; bu hisselerde satış skoru TradingView'dekinden "
+    "farklı olabilir. 10 dakika sonra yeniden denenir."
+)
+LIVE_LOADING = "Fiyatlar indiriliyor… Günün ilk açılışında 2000'den bu yana geçmiş de iner (yaklaşık 1 dakika)."
 LIVE_SESSION_NOTE = "Bugünkü mum henüz kapanmadı. Sinyaller 18:10 kapanışında kesinleşir."
 LIVE_SETTLING_NOTE = (
     "Seans kapandı; Yahoo verisi ~15 dakika gecikmeli olduğu için bugünkü sinyaller "
@@ -493,12 +498,12 @@ ST_STATUS_RECENT = "Son satış sinyali: {ad}, {when} ({date}, skor {score})"
 ST_STATUS_NONE = {"kisa": "Son {days} işlem gününde satış sinyali yok", "orta": "Son {days} haftada satış sinyali yok"}
 ST_RULE = (
     "Satış sinyali: Supertrend yukarıyken EMA 5 EMA 13'ü aşağı keser. Puanlar bugünkü koşullardır; skor "
-    "61-76 SAT, 40-60 KAR AL."
+    "61-76 SAT, 40-60 KAR AL. Hacim, Pine'daki gibi son 20 satış sinyali mumunun ortalamasıyla karşılaştırılır."
 )
 ST_SCORE_LABEL = "Satış koşulları (en fazla 76)"
 ST_ITEM_LABELS = {
     "rsi": "RSI > 50",
-    "volume": "Hacim > ort. ×1,05",
+    "volume": "Hacim > son 20 satış sinyali ort. ×1,05",
     "momentum": "Momentum (2 mum) > 0",
     "macd": "MACD histogram > 0",
     "adx": "ADX (7) > 20",

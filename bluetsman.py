@@ -4,7 +4,8 @@ Kaynak, iki TradingView Pine Script v5 göstergesidir: "Alım 1.2 Final Sürüm"
 "Satım 1.2 Final Sürüm" (compute_sell). Hesaplar, TradingView'deki sonuçla aynı çıkacak
 şekilde birebir aktarılmıştır; göstergelerin kendine özgü tercihleri (ör. hacim puanının
 pratikte hep 15 olması, momentum ve MACD puanlarının TL cinsinden sabit eşiklerle ölçülmesi,
-standart dışı Supertrend, satışta 7 periyotluk ADX düzeltmesi) bilinçli olarak korunur.
+standart dışı Supertrend, satışta 7 periyotluk ADX düzeltmesi, satıştaki hacim ortalamasının
+`if` bloğu içinde yalnızca sinyal barlarında çağrılması) bilinçli olarak korunur.
 
 Pine'daki karşılıklar:
 - ta.ema -> indicators.ema (ilk değerle başlayan üssel ortalama, Pine ile aynı)
@@ -209,12 +210,33 @@ def compute(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def signal_bar_volume(volume: pd.Series, signal: pd.Series, length: int = VOLUME_LENGTH) -> pd.Series:
+    """Satım 1.2'deki `ta.sma(volume, 20)`: çağrı `if trendUp and emaCross` bloğunun içinde olduğu için
+    Pine bu ortalamayı yalnızca sinyal barlarında çağırır ve son 20 *sinyal barının* hacmini ortalar
+    (ilk 19 sinyalde `na`, koşul false). Her bar için: o bar sinyal olsaydı alacağı değer, yani önceki
+    length-1 sinyal barı ile o barın hacminin ortalaması (sinyal barlarında Pine ile aynı); yeterli
+    sinyal geçmişi yoksa NaN.
+    """
+    values = volume.to_numpy(dtype=float).tolist()
+    flags = signal.to_numpy(dtype=bool).tolist()
+    out = [math.nan] * len(values)
+    previous: list[float] = []
+    for i, value in enumerate(values):
+        if len(previous) >= length - 1:
+            out[i] = (sum(previous[-(length - 1):]) + value) / length
+        if flags[i]:
+            previous.append(value)
+    return pd.Series(out, index=volume.index, dtype=float)
+
+
 def compute_sell(df: pd.DataFrame) -> pd.DataFrame:
     """Satım 1.2: her bar için satış koşulları, satış skoru ve KAR AL / SAT sinyalleri.
 
     Pine'da skor yalnızca sinyal barında (Supertrend yukarıyken EMA 5'in EMA 13'ü aşağı
     kestiği bar) hesaplanır; diğer barlarda 0'dır. Skor 40-60 ise KAR AL, 61-100 ise SAT
     gösterilir (en fazla 76 puan; 40'ın altındaki sinyallerde gösterge işaret koymaz).
+    Hacim koşulu son 20 sinyal barının ortalamasıyla karşılaştırılır (signal_bar_volume); bu
+    yüzden sonuç TradingView'deki gibi uzun bir geçmiş ister.
     Döner sütunlar: ema_5, ema_13, SELL_POINTS'taki her koşul (bool), p_<koşul> (koşul bugün
     sağlanıyorsa puanı), sell_signal, sell_score, kar_al, sat.
     """
@@ -227,17 +249,17 @@ def compute_sell(df: pd.DataFrame) -> pd.DataFrame:
     out = pd.DataFrame(index=df.index)
     out["ema_5"] = ema_fast
     out["ema_13"] = ema_slow
+    out["ema_cross"] = (ema_fast < ema_slow) & (ema_fast.shift(1) >= ema_slow.shift(1))
+    out["trend_up"] = trend_up
+    out["sell_signal"] = out["trend_up"] & out["ema_cross"]
     out["rsi"] = rsi(close, RSI_LENGTH) > 50
-    out["volume"] = volume > volume.rolling(VOLUME_LENGTH).mean() * VOLUME_MULTIPLIER
+    out["volume"] = volume > signal_bar_volume(volume, out["sell_signal"]) * VOLUME_MULTIPLIER
     out["momentum"] = (close - close.shift(SELL_MOMENTUM_BARS)) > 0
     out["macd"] = macd(close)["histogram"] > 0
     out["adx"] = adx(df, ADX_LENGTH, SELL_ADX_SMOOTHING) > ADX_THRESHOLD
-    out["ema_cross"] = (ema_fast < ema_slow) & (ema_fast.shift(1) >= ema_slow.shift(1))
-    out["trend_up"] = trend_up
     for condition, points in SELL_POINTS.items():
         out[f"p_{condition}"] = np.where(out[condition], float(points), 0.0)
 
-    out["sell_signal"] = out["trend_up"] & out["ema_cross"]
     total = out[[f"p_{c}" for c in SELL_POINTS]].sum(axis=1)
     out["sell_score"] = total.where(out["sell_signal"], 0.0)
     out["kar_al"] = out["sell_signal"] & out["sell_score"].between(*KAR_AL_RANGE)

@@ -192,15 +192,16 @@ def get_usdtry_rate(start_date: date, end_date: date) -> pd.Series:
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def get_multiple_price_histories(
-    tickers: tuple[str, ...], period: str = "2y"
+    tickers: tuple[str, ...], period: str = "2y", start: date | None = None
 ) -> dict[str, pd.DataFrame]:
-    """BIST 100 taraması için tüm hisselerin OHLCV verisini tek seferde çeker."""
+    """BIST 100 taraması için tüm hisselerin OHLCV verisini tek seferde çeker (start verilirse o günden)."""
     yahoo_tickers = [f"{t}{YAHOO_SUFFIX}" for t in tickers]
 
     try:
         raw = yf.download(
             yahoo_tickers,
-            period=period,
+            period=None if start else period,
+            start=start,
             progress=False,
             auto_adjust=False,
             group_by="ticker",

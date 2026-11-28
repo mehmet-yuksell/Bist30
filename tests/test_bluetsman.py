@@ -201,3 +201,20 @@ def test_sell_points_on_signal_bar():
 def test_no_sell_signal_in_downtrend():
     result = bluetsman.compute_sell(_ohlcv(np.linspace(100, 50, 200)))
     assert not result["sell_signal"].any()  # Supertrend aşağıyken satış sinyali verilmez
+
+
+def test_sell_volume_average_uses_only_signal_bars():
+    # Pine'da ta.sma(volume, 20) `if` bloğunda: yalnızca sinyal barlarının hacmi ortalanır
+    n = 60
+    volume = pd.Series(np.arange(1, n + 1, dtype=float), index=pd.bdate_range("2026-01-01", periods=n))
+    signal = pd.Series(False, index=volume.index)
+    signal.iloc[::2] = True  # 0, 2, 4, ... -> 30 sinyal barı
+    ort = bluetsman.signal_bar_volume(volume, signal)
+    sinyal_hacmi = volume[signal]
+    assert ort[signal].iloc[:19].isna().all()  # ilk 19 sinyalde na (koşul false)
+    assert ort[signal].iloc[19] == pytest.approx(sinyal_hacmi.iloc[:20].mean())
+    assert ort[signal].iloc[-1] == pytest.approx(sinyal_hacmi.iloc[-20:].mean())
+    # Sinyal olmayan barda: önceki 19 sinyal barı + o barın hacmi
+    i = n - 1  # son bar (59) sinyal değil
+    assert not signal.iloc[i]
+    assert ort.iloc[i] == pytest.approx((sinyal_hacmi.iloc[-19:].sum() + volume.iloc[i]) / 20)
