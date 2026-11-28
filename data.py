@@ -1,6 +1,7 @@
 """Yahoo Finance üzerinden fiyat verisi çekme işlevleri."""
 
 import csv
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -25,6 +26,54 @@ BIST_ALL_CSV_PATH = Path(__file__).parent / "data" / "bist_all.csv"
 
 class DataFetchError(Exception):
     """Kullanıcıya gösterilecek hazır Türkçe mesajı taşır."""
+
+
+# Yahoo bazen son günü kapanışsız döndürüyor (Close NaN, açılış/yüksek/düşük/hacim dolu; ör.
+# 30.10.2026 ve 27.11.2026). O günün kapanışı aynı anda Yahoo'nun hisse bilgisindeki son işlem
+# fiyatında (regularMarketPrice) bulunur; tarihi satırla aynıysa kapanış oradan tamamlanır.
+# Tamamlanamazsa satır atılır (kapanışı olmayan satır göstergelerde kullanılamaz).
+FILL_WORKERS = 8
+
+
+def _last_trade(yahoo_ticker: str) -> tuple[date, float] | None:
+    """Yahoo'nun son işlem fiyatı ve tarihi (borsa saatine göre); alınamazsa None."""
+    try:
+        meta = yf.Ticker(yahoo_ticker).get_history_metadata()
+        price = float(meta["regularMarketPrice"])
+        when = pd.Timestamp(meta["regularMarketTime"])
+    except Exception:
+        return None
+    if not price > 0:
+        return None
+    if when.tzinfo is None:
+        when = when.tz_localize("UTC")
+    return when.tz_convert(meta.get("exchangeTimezoneName") or "Europe/Istanbul").date(), price
+
+
+def needs_close(df: pd.DataFrame) -> bool:
+    """Son satırın kapanışı eksik ama günün diğer verisi (açılış) var mı."""
+    return not df.empty and pd.isna(df["Close"].iloc[-1]) and pd.notna(df["Open"].iloc[-1])
+
+
+def fill_last_close(df: pd.DataFrame, trade: tuple[date, float] | None) -> pd.DataFrame:
+    """Kapanışı eksik son satırı, aynı güne ait son işlem fiyatıyla tamamlar."""
+    if not needs_close(df) or trade is None:
+        return df
+    day, price = trade
+    last = df.index[-1]
+    if pd.Timestamp(last).date() != day:
+        return df
+    df = df.copy()
+    for column in ("Close", "Adj Close"):
+        if column in df.columns:
+            df.loc[last, column] = price
+    df.loc[last, "High"] = max(float(df.at[last, "High"]), price)
+    df.loc[last, "Low"] = min(float(df.at[last, "Low"]), price)
+    return df
+
+
+def _complete_last_close(df: pd.DataFrame, yahoo_ticker: str) -> pd.DataFrame:
+    return fill_last_close(df, _last_trade(yahoo_ticker)) if needs_close(df) else df
 
 
 @st.cache_data(show_spinner=False)
@@ -70,9 +119,8 @@ def get_price_history(ticker: str, start_date: date, end_date: date) -> pd.DataF
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
 
-    # Yahoo bazen son günü kapanışsız döndürüyor (Close NaN, diğer kolonlar dolu);
-    # kapanışı olmayan satır grafikte, göstergelerde ve backtest'te kullanılamaz.
-    df = df.dropna(subset=["Close"])
+    # Son günün eksik kapanışı tamamlanır; kalan kapanışsız satırlar kullanılamaz (bkz. FILL_WORKERS üstü).
+    df = _complete_last_close(df, yahoo_ticker).dropna(subset=["Close"])
     if df.empty:
         raise DataFetchError(ERROR_INCOMPLETE_DATA.format(ticker=ticker))
 
@@ -108,7 +156,7 @@ def get_adjusted_price_history(ticker: str, start_date: date, end_date: date) ->
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
 
-    df = df.dropna(subset=["Close"])
+    df = _complete_last_close(df, yahoo_ticker).dropna(subset=["Close"])
     if df.empty:
         raise DataFetchError(ERROR_INCOMPLETE_DATA.format(ticker=ticker))
 
@@ -163,12 +211,24 @@ def get_multiple_price_histories(
     if raw is None or raw.empty:
         raise DataFetchError(ERROR_NO_DATA_BATCH)
 
-    result: dict[str, pd.DataFrame] = {}
+    frames: dict[str, pd.DataFrame] = {}
     for ticker, yahoo_ticker in zip(tickers, yahoo_tickers):
         try:
-            df = raw[yahoo_ticker].dropna(subset=["Close"])
+            frames[ticker] = raw[yahoo_ticker].dropna(how="all")
         except KeyError:
             continue
+
+    # Son günü kapanışsız gelen hisselerin kapanışı paralel olarak tamamlanır (yalnızca onlar için istek atılır).
+    eksik = [t for t, df in frames.items() if needs_close(df)]
+    if eksik:
+        with ThreadPoolExecutor(max_workers=FILL_WORKERS) as pool:
+            trades = dict(zip(eksik, pool.map(lambda t: _last_trade(f"{t}{YAHOO_SUFFIX}"), eksik)))
+        for t in eksik:
+            frames[t] = fill_last_close(frames[t], trades[t])
+
+    result: dict[str, pd.DataFrame] = {}
+    for ticker, df in frames.items():
+        df = df.dropna(subset=["Close"])
         if not df.empty:
             result[ticker] = df
 

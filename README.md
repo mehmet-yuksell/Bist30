@@ -259,7 +259,8 @@ ile sıfırdan yazılmıştır.
 - **Tek veri kaynağına bağımlıdır.** Yahoo Finance'in erişilemediği
   durumlarda veri gelmeyebilir (uygulama bu durumda çökmez, anlaşılır bir
   hata mesajı gösterir). Yahoo bazen son günü kapanış fiyatı olmadan
-  döndürür; bu satırlar atılır ve en son gerçek kapanış gösterilir.
+  döndürür; bu durumda kapanış, Yahoo'nun aynı güne ait son işlem fiyatından
+  (`regularMarketPrice`) tamamlanır. Tamamlanamazsa o gün atılır.
 - **Arama listesi elle güncellenir.** KAP'taki ~790 şirketten Yahoo'da
   güncel verisi olan ~630'u listelenir. Yeni halka arzlar ya da işlemden
   kaldırılan hisseler için `python tools/update_yahoo_coverage.py`

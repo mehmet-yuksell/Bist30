@@ -73,6 +73,7 @@ def test_load_all_bist_symbols_lists_only_symbols_with_yahoo_data():
 
 def test_price_history_drops_rows_without_close(monkeypatch):
     monkeypatch.setattr(data.yf, "download", lambda *a, **k: _ohlcv_with_missing_last_close())
+    monkeypatch.setattr(data, "_last_trade", lambda t: None)  # son fiyat da alınamazsa satır atılır
     data.get_price_history.clear()
 
     df = data.get_price_history("THYAO", date(2026, 10, 27), date(2026, 10, 30))
@@ -84,12 +85,37 @@ def test_price_history_drops_rows_without_close(monkeypatch):
 def test_multiple_histories_drop_rows_without_close(monkeypatch):
     raw = pd.concat({"THYAO.IS": _ohlcv_with_missing_last_close()}, axis=1)
     monkeypatch.setattr(data.yf, "download", lambda *a, **k: raw)
+    monkeypatch.setattr(data, "_last_trade", lambda t: None)
     data.get_multiple_price_histories.clear()
 
     result = data.get_multiple_price_histories(("THYAO",))
 
     assert result["THYAO"].index[-1] == pd.Timestamp("2026-10-28")
     assert result["THYAO"]["Close"].notna().all()
+
+
+def test_missing_last_close_is_filled_from_last_trade(monkeypatch):
+    raw = pd.concat({"THYAO.IS": _ohlcv_with_missing_last_close(),
+                     "GARAN.IS": _ohlcv_with_missing_last_close().fillna(100.0)}, axis=1)
+    istenen = []
+    monkeypatch.setattr(data.yf, "download", lambda *a, **k: raw)
+    monkeypatch.setattr(data, "_last_trade", lambda t: istenen.append(t) or (date(2026, 10, 30), 253.5))
+    data.get_multiple_price_histories.clear()
+
+    result = data.get_multiple_price_histories(("THYAO", "GARAN"))
+
+    son = result["THYAO"].iloc[-1]
+    assert result["THYAO"].index[-1] == pd.Timestamp("2026-10-30")
+    assert son["Close"] == 253.5 and son["High"] == 253.5  # yüksek, kapanışın altında kalamaz
+    assert istenen == ["THYAO.IS"]  # kapanışı tam gelen hisse için istek atılmaz
+
+
+def test_last_trade_from_another_day_is_not_used():
+    df = _ohlcv_with_missing_last_close()
+    assert data.fill_last_close(df, (date(2026, 10, 29), 250.0))["Close"].isna().iloc[-1]
+    assert data.fill_last_close(df, None)["Close"].isna().iloc[-1]
+    dolu = data.fill_last_close(df, (date(2026, 10, 30), 245.0)).iloc[-1]
+    assert dolu["Close"] == 245.0 and dolu["Low"] == 242.2 and dolu["High"] == 252.5
 
 
 def test_bist100_list_has_100_unique_symbols():
