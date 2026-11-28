@@ -77,7 +77,7 @@ def test_decision_summary_rules():
     assert g["kar"] == [("H2", "KAR AL sinyali, skor 45 (haftalık)")]
     assert g["al"] == [("N1", "alım sinyali, skor 75 (günlük)")]
     assert [k for k, _ in g["izle"]] == ["I1"]
-    assert set(g) == {"sat", "kar", "al", "tetik", "izle"}
+    assert set(g) == {"sat", "kar", "al", "tetik", "tetik2", "izle"}
 
 
 def test_trigger_group_uses_session_state():
@@ -89,6 +89,17 @@ def test_trigger_group_uses_session_state():
     g = tk.karar_ozeti(satirlar)
     assert g["tetik"] == [("T1", "yarın kapanış ≥ 310.31 ve hacim ortalamanın ≥ 1.08 katı olursa alım sinyali (günlük)")]
     assert tk.karar_ozeti(satirlar, seans=True)["tetik"] == [("T1", "bugün kapanış ≥ 305.50 olursa alım sinyali (günlük)")]
+
+
+def test_two_bar_trigger_group_only_without_one_bar_trigger():
+    iki = {"oran": 0.015, "fiyat1": 101.5, "fiyat2": 103.02, "skor": 80.0}
+    v = _vade()
+    v["tetik2"] = {"yarin": iki, "bugun": None}
+    g = tk.karar_ozeti([_satir("T1", kisa=v)])
+    assert g["tetik2"] == [("T1", "2 gün sonra kapanış ≥ 103.02 olabilirse alım sinyali (günde ≈ %1.5 yükselişle, günlük)")]
+    assert tk.karar_ozeti([_satir("T1", kisa=v)], seans=True)["tetik2"] == []
+    v["tetik"] = {"yarin": {"fiyat": 101.0, "hacim_kat": None, "artis": 0.01, "skor": 80.0}, "bugun": None}
+    assert tk.karar_ozeti([_satir("T1", kisa=v)])["tetik2"] == []  # 1 mum kalmışsa yalnızca o gösterilir
 
 
 def test_old_signals_do_not_trigger():

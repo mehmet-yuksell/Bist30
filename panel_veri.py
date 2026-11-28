@@ -235,6 +235,43 @@ def sinyal_tetigi(sonuc: pd.DataFrame) -> dict | None:
     return None
 
 
+IKI_GUN_ADIMLARI = (0.0, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04)  # günlük yükseliş oranları
+
+
+def iki_gun_tetigi(sonuc: pd.DataFrame) -> dict | None:
+    """Sinyal iki mum sonra mı: iki gün art arda aynı oranda (en fazla %4) yükselişte, 1. gün kesişim
+    olmadan 2. gün Alım 1.2 sinyali oluşuyor mu (1. gün ortalama hacim, 2. gün gereken hacim)?
+
+    1. gün kesişiyorsa (sinyal_tetigi'nin işi) ya da %4'lük iki yükselişle bile kesişim olmuyorsa None.
+    Döner: oran (günlük yükseliş), fiyat1, fiyat2 (iki günün kapanışları), skor (2. gün beklenen skor).
+    """
+    son = sonuc.iloc[-1]
+    ema_h, ema_y, kapanis = float(son["ema_fast"]), float(son["ema_slow"]), float(son["Close"])
+    if ema_h > ema_y:
+        return None
+    a_h, a_y = 2 / (bluetsman.EMA_FAST + 1), 2 / (bluetsman.EMA_SLOW + 1)
+    en_fazla = 1 + IKI_GUN_ADIMLARI[-1]
+    p1, p2 = kapanis * en_fazla, kapanis * en_fazla ** 2
+    if a_h * p2 + (1 - a_h) * (a_h * p1 + (1 - a_h) * ema_h) <= a_y * p2 + (1 - a_y) * (a_y * p1 + (1 - a_y) * ema_y):
+        return None
+    bars = sonuc[OHLC + ["Volume"]]
+    hacim = bars["Volume"].astype(float)
+    n, m = bluetsman.VOLUME_LENGTH, bluetsman.VOLUME_MULTIPLIER
+    v1 = float(hacim.iloc[-n:].mean())
+    v2 = m * (float(hacim.iloc[-(n - 2):].sum()) + v1) / (n - m) * 1.01
+    gunler = [bars.index[-1] + pd.offsets.BDay(1), bars.index[-1] + pd.offsets.BDay(2)]
+    for oran in IKI_GUN_ADIMLARI:
+        p1, p2 = kapanis * (1 + oran), kapanis * (1 + oran) ** 2
+        mumlar = pd.DataFrame({"Open": [kapanis, p1], "High": [p1, p2], "Low": [kapanis, p1],
+                               "Close": [p1, p2], "Volume": [v1, v2]}, index=gunler)
+        sim = bluetsman.compute(pd.concat([bars, mumlar]))
+        if bool(sim["ema_cross"].iloc[-2]):
+            return None
+        if bool(sim["buy_signal"].iloc[-1]):
+            return {"oran": oran, "fiyat1": p1, "fiyat2": p2, "skor": float(sim["score"].iloc[-1])}
+    return None
+
+
 def eksik_kosullar(sonuc: pd.DataFrame) -> dict | None:
     """Kesişim fiyatı %5 içinde ama o fiyatta (ortalamanın üstünde hacimle) sinyal oluşmuyorsa, eksik
     kalan koşullar: {fiyat, artis, eksik: [koşul]}. Sinyal oluşuyorsa ya da uzaksa None."""

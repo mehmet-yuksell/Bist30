@@ -70,6 +70,13 @@ Hisse Detay sekmesinin içinde, üç basit teknik sinyalin **geçmiş performans
   günü): gerçek sinyallerin %92'si bir akşam önce listedeydi; listedekilerin %19'u ertesi gün sinyal verdi;
   gereken fiyattan alım emri 10 gün sonra BIST 100 ortalamasından iyi sonuç vermedi. Aynı bilgi Hisse Detay'daki
   Alım 1.2 kartında ve Takip Listem'in karar özetinde ("🔔 Sinyale 1 mum") de görünür.
+- **2 Gün Sonra Sinyal Verebilir** (seans sürerken "Yarın Kapanışta Sinyal Verebilir"): sinyale iki mum
+  kalan hisselerin izleme listesi. İki gün art arda aynı oranda (en fazla %4) yükselişte 1. gün kesişim
+  olmadan 2. gün sekiz koşulun sağlanıp sağlanmadığı göstergenin kendisiyle hesaplanır; 2. günün gereken
+  kapanışı ve günlük yükseliş oranı yazar. Ölçüm (son 500 işlem günü): gerçek sinyallerin %79'u iki akşam önce
+  listedeydi, listedekilerin %7'si iki gün sonra sinyal verdi; iki listeyle birlikte boş gün oranı %49'dan
+  %22'ye iniyor. Alım yeri değildir: hisse ertesi akşam koşullar sürüyorsa kesin fiyatla "Yarın Sinyal
+  Verebilir" listesine geçer. Hisse Detay'da ve Takip Listem'de ("⏳ Sinyale 2 mum") de görünür.
 - Tarama ve Takip Listem tablolarında bir hücreye tıklayınca hisse Hisse Detay'da açılır; telefon listesi ve
   kartlardaki hisse kodları da Hisse Detay'a götüren bağlantıdır.
 - **Günün Adayı** (günlük vade): Alım 1.2'nin kesişim dışındaki yedi koşulunu sağlayan ve skoru 70 ya da

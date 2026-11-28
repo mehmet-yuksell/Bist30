@@ -85,6 +85,7 @@ from ui_text import (
     BL_TITLE,
     BL_TRIGGER,
     BL_TRIGGER_MISSING,
+    BL_TRIGGER_TWO,
     BT_CAPTION,
     BT_COST_HELP,
     BT_COST_LABEL,
@@ -371,6 +372,10 @@ def _render_alim_karti(sonuc: pd.DataFrame, vade: str, provisional: bool) -> Non
             satirlar.append(BL_TRIGGER_MISSING.format(
                 price=fmt_num(eksik["fiyat"], 2), pct=fmt_pct((eksik["fiyat"] / fiyat - 1) * 100),
                 missing=", ".join(BL_ITEM_LABELS[k] for k in eksik["eksik"])))
+        elif iki := pv.iki_gun_tetigi(kaynak):
+            satirlar.append(BL_TRIGGER_TWO[provisional].format(
+                price=fmt_num(iki["fiyat2"], 2), pct=fmt_pct((iki["fiyat2"] / fiyat - 1) * 100),
+                daily=fmt_pct(iki["oran"] * 100)))
     score_card(
         title=title,
         subtitle_lines=satirlar,

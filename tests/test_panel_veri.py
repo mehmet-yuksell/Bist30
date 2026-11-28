@@ -270,6 +270,12 @@ def test_trigger_found_the_bar_before_a_real_signal():
     # Sürekli düşüşte (EMA 13 çok aşağıda) kesişim %5'ten uzak: ne tetik ne eksik listesi
     dusus = bars.iloc[:110]
     assert pv.sinyal_tetigi(_sonuc_of(dusus)) is None and pv.eksik_kosullar(_sonuc_of(dusus)) is None
+    # İki mum önceden: kesişim ertesi gün oluyorsa (1 mum kala) iki günlük tetik yok; düşüşte de yok
+    assert pv.iki_gun_tetigi(_sonuc_of(bars.iloc[:k])) is None
+    assert pv.iki_gun_tetigi(_sonuc_of(dusus)) is None
+    iki = pv.iki_gun_tetigi(_sonuc_of(bars.iloc[: k - 1]))
+    assert iki is not None and 0 <= iki["oran"] <= pv.IKI_GUN_ADIMLARI[-1]
+    assert iki["fiyat2"] == pytest.approx(iki["fiyat1"] * (1 + iki["oran"])) and iki["skor"] > 0
 
 
 def test_signal_history_marks_kinds_and_forward_return():

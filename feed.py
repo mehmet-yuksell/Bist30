@@ -29,6 +29,8 @@ MAX_SINGLE_FALLBACKS = 50
 HISTORY_START = date(2000, 1, 1)  # Yahoo'da BIST günlük verisi en erken 2000'den başlar
 HISTORY_RETRY_SECONDS = 600
 HISTORY_CHUNK = 20
+HISTORY_ATTEMPTS = 3       # ilk istek + iki tekrar (parça 20 -> 10 -> 5)
+HISTORY_RETRY_PAUSE = 2.0  # tekrarlar arasında saniye
 MAX_HISTORIES = 160  # BIST 100 + takip listeleri + Hisse Detay'da açılanlar (hisse başı ~0,3 MB)
 
 _history_lock = threading.Lock()
@@ -135,18 +137,24 @@ def histories(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
 
 
 def _download_histories(tickers: tuple[str, ...]) -> dict[str, pd.DataFrame]:
-    """Uzun geçmişi HISTORY_CHUNK'lık parçalarla indirir, gelmeyenleri bir kez daha ister.
+    """Uzun geçmişi parçalarla indirir; gelmeyenleri kısa bir beklemeden sonra daha küçük parçalarla
+    HISTORY_ATTEMPTS kez daha ister.
 
     Yahoo tek seferde 100 hissenin 26 yıllık verisini istenince bazen hisselerin yarısını boş döndürüyor
-    (istek sınırı); parçalı istek ve tek tekrar bunu büyük ölçüde gideriyor.
+    (istek sınırı); parçalı istek ve tekrarlar bunu büyük ölçüde gideriyor.
     """
     fetched: dict[str, pd.DataFrame] = {}
-    for _ in range(2):
+    for attempt in range(HISTORY_ATTEMPTS):
         missing = [t for t in tickers if t not in fetched]
-        for i in range(0, len(missing), HISTORY_CHUNK):
+        if not missing:
+            break
+        if attempt:
+            time.sleep(HISTORY_RETRY_PAUSE)
+        chunk = max(1, HISTORY_CHUNK >> attempt)
+        for i in range(0, len(missing), chunk):
             try:
                 fetched.update(get_multiple_price_histories.__wrapped__(
-                    tuple(missing[i:i + HISTORY_CHUNK]), start=HISTORY_START))
+                    tuple(missing[i:i + chunk]), start=HISTORY_START))
             except DataFetchError:
                 continue
     return fetched

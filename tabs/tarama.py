@@ -49,6 +49,12 @@ from ui_text import (
     GA_PAST,
     GA_SINCE,
     GA_TITLE,
+    IG_BADGE,
+    IG_CAPTION,
+    IG_HISTORY,
+    IG_META,
+    IG_NONE,
+    IG_TITLE,
     KF_CAPTION,
     KF_NONE,
     KF_TITLE,
@@ -188,6 +194,7 @@ def _scan(data_key: str, _histories: dict) -> dict:
     # (son mum henüz kapanmadığından bir önceki mumdan hesaplanır).
     tetikler = {"yarin": [], "bugun": []}
     eksikler = {"yarin": [], "bugun": []}   # kesişime yakın ama tek koşulu tutmayanlar
+    ikiler = {"yarin": [], "bugun": []}     # sinyale iki mum kalanlar (izleme listesi)
     last_date, last_week = None, None
     for ticker, name in BIST100_TICKERS.items():
         df = _histories.get(ticker)
@@ -221,6 +228,9 @@ def _scan(data_key: str, _histories: dict) -> dict:
                     eksik = pv.eksik_kosullar(kaynak)
                     if eksik and len(eksik["eksik"]) == 1:
                         eksikler[anahtar].append({"ticker": ticker, "name": name, "price": price, "change": change, **eksik})
+                    iki = pv.iki_gun_tetigi(kaynak)
+                    if iki:
+                        ikiler[anahtar].append({"ticker": ticker, "name": name, "price": price, "change": change, **iki})
                 temeller[ticker] = {"ticker": ticker, "name": name, "price": price, "change": change,
                                     "rsi": row[TR_COL_RSI], "volume_ratio": row[TR_COL_VOLUME],
                                     "adx": float(sonuc["adx_value"].iloc[-1])}
@@ -251,8 +261,10 @@ def _scan(data_key: str, _histories: dict) -> dict:
     adaylar = [{**temeller[a["kod"]], **a} for a in bulunan]
     for liste in (*tetikler.values(), *eksikler.values()):
         liste.sort(key=lambda s: s["fiyat"] / s["price"])
+    for liste in ikiler.values():
+        liste.sort(key=lambda s: s["fiyat2"] / s["price"])
     return {"rows": pd.DataFrame(rows), "listeler": listeler, "last_date": last_date, "last_week": last_week,
-            "tetikler": tetikler, "eksikler": eksikler,
+            "tetikler": tetikler, "eksikler": eksikler, "ikiler": ikiler,
             "adaylar": adaylar, "aday_gecmisi": pv.aday_gecmisi(gunluk_sonuclar, GA_HORIZON)}
 
 
@@ -301,6 +313,24 @@ def _render_tetik(scan: dict, provisional: bool) -> None:
             for s in eksikler
         ])
     st.caption(TT_HISTORY)
+    _render_iki_gun(scan["ikiler"][anahtar], provisional)
+
+
+def _render_iki_gun(liste: list[dict], provisional: bool) -> None:
+    """Sinyale iki mum kalanlar: bir akşam önceden izlemeye alınır, ertesi akşam kesin fiyatla bir üstteki
+    listeye geçer (ya da düşer)."""
+    section_title(IG_TITLE[provisional], IG_CAPTION)
+    if not liste:
+        callout("empty", IG_NONE, None)
+    else:
+        tagged_list([
+            {"ticker": s["ticker"], "name": s["name"], "change": s["change"],
+             "tags": [(IG_BADGE, "accent")],
+             "meta": IG_META.format(price=fmt_num(s["fiyat2"], 2), pct=fmt_pct((s["fiyat2"] / s["price"] - 1) * 100),
+                                    daily=fmt_pct(s["oran"] * 100), score=fmt_num(s["skor"], 0))}
+            for s in liste
+        ])
+    st.caption(IG_HISTORY)
 
 
 def _tetik_kartlari(liste: list[dict]) -> None:

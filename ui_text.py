@@ -420,6 +420,19 @@ TT_HISTORY = (
     "hisselerin %19'u ertesi gün sinyal verdi. Gereken fiyattan alım emri, 10 işlem günü sonra BIST 100 "
     "ortalamasından iyi sonuç vermedi."
 )
+IG_TITLE = {False: "2 Gün Sonra Sinyal Verebilir", True: "Yarın Kapanışta Sinyal Verebilir"}
+IG_CAPTION = (
+    "Alım 1.2 sinyaline iki mum kalan hisseler (izleme listesi): iki gün art arda yükselirse ikinci günün "
+    "kapanışında sekiz koşulun hepsi sağlanır. Ertesi akşam koşullar sürüyorsa hisse kesin fiyatla bir üstteki "
+    "listeye geçer."
+)
+IG_NONE = "Sinyale iki mum kalan hisse yok"
+IG_BADGE = "Sinyale 2 mum"
+IG_META = "2. gün kapanış ≥ {price} ({pct}) · günde ≈ {daily} yükseliş · beklenen skor {score}"
+IG_HISTORY = (
+    "Son 2 yılda gerçek Alım 1.2 sinyallerinin %79'u iki akşam önce bu listedeydi; listedeki hisselerin yalnızca "
+    "%7'si iki gün sonra sinyal verdi. Bu yüzden alım yeri değil, yarının listesini erken görmek içindir."
+)
 TT_PRICE = "Gereken kapanış"
 TT_PRICE_VALUE = "≥ {price}"
 TT_DISTANCE = "Şu anki fiyattan"
@@ -429,6 +442,8 @@ TT_SCORE = "Beklenen skor"
 BL_TRIGGER = {False: "Yarın sinyal için: kapanış ≥ {price} ({pct}) ve hacim ortalamanın ≥ {ratio}×.",
               True: "Bugün kapanışta sinyal için: kapanış ≥ {price} (şu andan {pct}) ve hacim ortalamanın ≥ {ratio}×."}
 BL_TRIGGER_MISSING = "Kesişim için kapanış ≥ {price} ({pct}) yeterli ama şu koşul tutmuyor: {missing}."
+BL_TRIGGER_TWO = {False: "Sinyale 2 mum: 2 gün sonra kapanış ≥ {price} ({pct}, günde ≈ {daily} yükselişle).",
+                  True: "Sinyale 2 mum: yarın kapanış ≥ {price} (şu andan {pct}, günde ≈ {daily} yükselişle)."}
 GA_TITLE = "Günün Adayı"
 GA_CAPTION = (
     "Alım 1.2'nin kesişim dışındaki yedi koşulu bugün sağlanan ve skoru 70 ya da üstü olan hisselerden "

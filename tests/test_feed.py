@@ -17,7 +17,8 @@ from data import DataFetchError
 
 
 @pytest.fixture(autouse=True)
-def fresh_state():
+def fresh_state(monkeypatch):
+    monkeypatch.setattr(feed, "HISTORY_RETRY_PAUSE", 0)
     feed._state.clear()
     feed._batch.clear()
     feed._single.clear()
@@ -100,8 +101,8 @@ def test_history_downloaded_once_per_day_and_merged_into_batch(monkeypatch):
     first = feed.batch(("AAA", "BBB"))
     assert first.history and len(first.data["AAA"]) > 5 and len(first.data["BBB"]) == 5
     feed.batch(("AAA", "BBB"))
-    # Gelmeyen BBB aynı istekte bir kez daha istenir; sonra ne AAA (bugün indi) ne BBB (10 dk dolmadı) istenir
-    assert calls == [("AAA", "BBB"), ("BBB",)]
+    # Gelmeyen BBB aynı çağrıda iki kez daha istenir; sonra ne AAA (bugün indi) ne BBB (10 dk dolmadı) istenir
+    assert calls == [("AAA", "BBB"), ("BBB",), ("BBB",)]
     assert first.key != feed.Feed(first.data, first.fetched_at, False).key
 
 
@@ -118,4 +119,4 @@ def test_history_failure_waits_before_retry(monkeypatch):
     first = feed.batch(("AAA",))
     assert not first.history and len(first.data["AAA"]) == 5  # geçmişsiz devam
     feed.batch(("AAA",))
-    assert len(calls) == 2  # ilk çağrıdaki tek tekrar; HISTORY_RETRY_SECONDS dolmadan yeniden denenmez
+    assert len(calls) == feed.HISTORY_ATTEMPTS  # ilk çağrıdaki tekrarlar; 10 dk dolmadan yeniden denenmez

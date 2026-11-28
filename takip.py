@@ -32,6 +32,7 @@ GRUPLAR = {
     "kar": "🟡 Kâr almayı düşün",
     "al": "🟢 Alımı değerlendir",
     "tetik": "🔔 Sinyale 1 mum",
+    "tetik2": "⏳ Sinyale 2 mum",
     "izle": "👀 Takipte kal",
 }
 
@@ -132,6 +133,7 @@ def vade_ozeti(sonuc: pd.DataFrame | None) -> dict | None:
         "ema_yakin": yavas > 0 and abs(float(son["ema_fast"]) - yavas) / yavas < EMA_YAKINLIK,
         # Bir sonraki mum için ve (seans sürerken) bugünkü mum için sinyal tetiği
         "tetik": {"yarin": pv.sinyal_tetigi(sonuc), "bugun": pv.sinyal_tetigi(sonuc.iloc[:-1])},
+        "tetik2": {"yarin": pv.iki_gun_tetigi(sonuc), "bugun": pv.iki_gun_tetigi(sonuc.iloc[:-1])},
     }
 
 
@@ -181,6 +183,11 @@ def karar_ozeti(satirlar: list[dict], seans: bool = False) -> dict[str, list[tup
             ne_zaman = "bugün" if seans else "yarın"
             hacim = f" ve hacim ortalamanın ≥ {tetik['hacim_kat']:.2f} katı" if tetik.get("hacim_kat") else ""
             gruplar["tetik"].append((kod, f"{ne_zaman} kapanış ≥ {tetik['fiyat']:.2f}{hacim} olursa alım sinyali (günlük)"))
+        iki = kisa and not tetik and kisa.get("tetik2", {}).get("bugun" if seans else "yarin")
+        if iki and not sahip:
+            ne_zaman = "yarın" if seans else "2 gün sonra"
+            gruplar["tetik2"].append((kod, f"{ne_zaman} kapanış ≥ {iki['fiyat2']:.2f} olabilirse alım sinyali "
+                                           f"(günde ≈ %{iki['oran'] * 100:.1f} yükselişle, günlük)"))
         if kisa and kisa["ema_yakin"] and kisa["skor_artiyor"]:
             gruplar["izle"].append((kod, "EMA 13 ile EMA 34 kesişmeye yakın, alım skoru 3 gündür yükseliyor"))
     return gruplar
