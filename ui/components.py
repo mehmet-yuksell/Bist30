@@ -8,6 +8,7 @@ sütun tam genişlik" davranışına takılmadan kontrol edilebilir. Tüm dinami
 
 import base64
 from html import escape
+from urllib.parse import quote
 
 import streamlit as st
 
@@ -70,6 +71,18 @@ def _svg_img(svg: str, size: int) -> str:
 
 def render(html_text: str) -> None:
     st.html(html_text)
+
+
+DETAIL_PARAM = "hisse"
+
+
+def ticker_link(ticker: str) -> str:
+    """Hisse kodu, Hisse Detay'ı o hisseyle açan bağlantı olarak (app.py ?hisse= ve ?vade= okur)."""
+    query = f"?{DETAIL_PARAM}={quote(ticker)}"
+    vade = st.session_state.get("vade")
+    if vade:
+        query += f"&vade={quote(str(vade))}"
+    return f'<a class="ui-ticker-link" href="{escape(query)}">{escape(ticker)}</a>'
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +309,7 @@ def stock_list(rows: list[dict]) -> None:
 
     html_rows = "".join(
         '<div class="ui-list-row" role="listitem">'
-        f'<div class="ui-list-main"><div class="ui-list-ticker">{escape(row["ticker"])}</div>'
+        f'<div class="ui-list-main"><div class="ui-list-ticker">{ticker_link(row["ticker"])}</div>'
         f'<div class="ui-list-name">{escape(row["name"])}</div>'
         f'<div class="ui-list-meta">{escape(row["meta"])}</div></div>'
         f"{side(row)}</div>"
@@ -381,7 +394,7 @@ def signal_cards(cards: list[dict]) -> None:
         html_cards.append(
             '<article class="ui-card ui-signal-card" role="listitem">'
             '<div class="ui-signal-card-top">'
-            f'<div class="ui-signal-card-id"><div class="ui-list-ticker">{escape(card["ticker"])} {badge_html}</div>'
+            f'<div class="ui-signal-card-id"><div class="ui-list-ticker">{ticker_link(card["ticker"])} {badge_html}</div>'
             f'<div class="ui-list-name">{escape(card["name"])}</div></div>'
             f'<div class="ui-signal-card-score num" style="color:{color}">{card["score"]:.0f}</div></div>'
             f'<div class="ui-signal-card-price"><span class="num">{escape(card["price"])}</span>'
@@ -398,7 +411,7 @@ def tagged_list(rows: list[dict]) -> None:
 
     html_rows = "".join(
         '<div class="ui-list-row" role="listitem">'
-        f'<div class="ui-list-main"><div class="ui-list-ticker">{escape(row["ticker"])} '
+        f'<div class="ui-list-main"><div class="ui-list-ticker">{ticker_link(row["ticker"])} '
         + " ".join(badge(text, tone) for text, tone in row.get("tags", []))
         + f'</div><div class="ui-list-name">{escape(row["name"])}</div>'
         f'<div class="ui-list-meta ui-wrap">{escape(row.get("meta", ""))}</div></div>'
@@ -412,7 +425,7 @@ def recent_signal_list(rows: list[dict]) -> None:
     """Son günlerin alım sinyalleri. Her satır: ticker, name, when, price_label, change (%), since_label."""
     html_rows = "".join(
         '<div class="ui-list-row" role="listitem">'
-        f'<div class="ui-list-main"><div class="ui-list-ticker">{escape(row["ticker"])} '
+        f'<div class="ui-list-main"><div class="ui-list-ticker">{ticker_link(row["ticker"])} '
         f'{badge(row["when"], "accent")}</div>'
         f'<div class="ui-list-name">{escape(row["name"])}</div>'
         f'<div class="ui-list-meta">{escape(row["price_label"])}</div></div>'

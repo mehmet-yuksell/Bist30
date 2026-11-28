@@ -2,6 +2,8 @@
 
 from datetime import date, timedelta
 
+import pandas as pd
+
 import streamlit as st
 
 from config import BIST100_TICKERS
@@ -15,6 +17,32 @@ from ui_text import (
 )
 
 MIN_DATE = date(2005, 1, 1)
+
+# Hisse Detay'a geçiş: tablodaki satıra tıklanınca hedef hisse burada tutulur, sayfa yeniden
+# çalışır ve app.py sekmeyi ve hisse seçimini sekmeler oluşturulmadan önce ayarlar (Streamlit,
+# oluşturulmuş bir widget'ın değerinin aynı çalışmada değiştirilmesine izin vermez).
+DETAY_HEDEF = "_detay_hedef"
+
+
+def detaya_git(kod: str, tablo_sayaci: str) -> None:
+    """Hisseyi Hisse Detay'da açar. Tablonun anahtarı değişsin diye sayaç artırılır: aksi halde
+    seçili satır, sekmeye geri dönüldüğünde yeniden yönlendirme yapar."""
+    st.session_state[DETAY_HEDEF] = kod
+    st.session_state[tablo_sayaci] = st.session_state.get(tablo_sayaci, 0) + 1
+    st.rerun(scope="app")
+
+
+# Tabloda hem satır (soldaki işaret) hem hücre seçimi açıktır: herhangi bir hücreye tıklamak yeter.
+TABLO_SECIMI = ["single-row", "single-cell"]
+
+
+def secilen_kod(event, tablo: pd.DataFrame, sutun: str) -> str | None:
+    """st.dataframe seçiminden (satır ya da hücre) hisse kodu; seçim yoksa None."""
+    if event is None:
+        return None
+    secim = event.selection
+    konumlar = list(secim.rows) + [satir for satir, _ in secim.cells]
+    return str(tablo.iloc[konumlar[0]][sutun]) if konumlar else None
 
 
 def symbol_formatter(all_stocks: dict[str, str]):

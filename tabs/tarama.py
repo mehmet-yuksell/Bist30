@@ -30,6 +30,7 @@ from ui.components import (
     stock_list,
     tagged_list,
 )
+from ui.controls import TABLO_SECIMI, detaya_git, secilen_kod
 from ui.format import arrow, direction, fmt_date, fmt_num, fmt_pct
 from ui.viewport import MOBILE
 from ui_text import (
@@ -97,6 +98,7 @@ from ui_text import (
     TR_SIGNAL_TODAY_SUB,
     TR_SORT_LABEL,
     TR_SORT_OPTIONS,
+    TR_TABLE_HINT,
     TR_STRIP_FLAT,
     TR_STRIP_OF,
     TS_PROVISIONAL_BADGE,
@@ -482,11 +484,17 @@ def _render_results(table_df: pd.DataFrame, device: str, vade: str) -> None:
         columns += [_col(TR_COL_SCORE, v), _col(TR_COL_BUY, v), _col(TR_COL_SELL, v)]
     columns += [TR_COL_RSI, TR_COL_VOLUME]
     progress = {"min_value": 0, "max_value": 100, "format": "%d", "width": "small"}
-    st.dataframe(
-        _style_table(ordered[columns]),
+    st.caption(TR_TABLE_HINT)
+    sayac = "tr_table_n"
+    tablo = ordered[columns]
+    event = st.dataframe(
+        _style_table(tablo),
         width="stretch",
         height=min(36 * (len(ordered) + 1) + 4, 640),
         hide_index=True,
+        key=f"tr_table_{vade}_{st.session_state.get(sayac, 0)}",
+        on_select="rerun",
+        selection_mode=TABLO_SECIMI,
         column_config={
             TR_COL_TICKER: st.column_config.TextColumn(TR_COL_TICKER, width="small"),
             TR_COL_PRICE: st.column_config.NumberColumn(TR_COL_PRICE),
@@ -497,6 +505,9 @@ def _render_results(table_df: pd.DataFrame, device: str, vade: str) -> None:
             TR_COL_VOLUME: st.column_config.NumberColumn(TR_COL_VOLUME, width="small"),
         },
     )
+    kod = secilen_kod(event, tablo, TR_COL_TICKER)
+    if kod:
+        detaya_git(kod, sayac)
 
 
 # Seans boyunca sayfa açık kalırsa veri ve tablolar kendiliğinden yenilenir. Yalnızca bu

@@ -16,7 +16,7 @@ import takip
 from data import DataFetchError, load_all_bist_symbols
 from ui import takip_deposu
 from ui.components import callout, error_state, section_title, skeleton_html, tagged_list
-from ui.controls import symbol_formatter
+from ui.controls import TABLO_SECIMI, detaya_git, secilen_kod, symbol_formatter
 from ui.format import fmt_num, fmt_pct
 from ui.viewport import MOBILE
 from ui_text import (
@@ -60,6 +60,7 @@ from ui_text import (
     TK_UPLOAD_APPLY,
     TK_UPLOAD_BAD,
     TK_UPLOAD_OK,
+    TR_TABLE_HINT,
     VADE_BUGUN,
     VADE_ONCE,
     VADE_SHORT,
@@ -244,6 +245,13 @@ def render(device: str, ctx: dict) -> None:
     if device == MOBILE:
         _mobil_liste(satirlar)
     else:
-        st.dataframe(_tablo(satirlar), hide_index=True, width="stretch")
+        st.caption(TR_TABLE_HINT)
+        sayac = "tk_table_n"
+        tablo = _tablo(satirlar)
+        event = st.dataframe(tablo, hide_index=True, width="stretch", on_select="rerun", selection_mode=TABLO_SECIMI,
+                             key=f"tk_table_{st.session_state.get(sayac, 0)}")
+        kod = secilen_kod(event, tablo, TK_COL_CODE)
+        if kod:
+            detaya_git(kod, sayac)
     _duzenleme(liste)
     _yedek(liste)

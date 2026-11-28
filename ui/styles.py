@@ -390,6 +390,8 @@ footer {{
 .ui-list-row:first-child {{ border-top: 0; }}
 .ui-list-main {{ min-width: 0; }}
 .ui-list-ticker {{ font-size: var(--fs-base); font-weight: 650; color: var(--text-1); }}
+.ui-ticker-link {{ color: inherit; text-decoration: none; border-bottom: 1px dotted var(--text-3); }}
+.ui-ticker-link:hover, .ui-ticker-link:focus-visible {{ color: var(--accent-text); border-bottom-color: var(--accent-text); }}
 .ui-list-name {{ font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
 .ui-list-side {{ text-align: right; }}
 .ui-list-price {{ font-size: var(--fs-base); font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }}

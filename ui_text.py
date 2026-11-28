@@ -424,6 +424,7 @@ SIGNAL_SELL_SCORE = "Satış skoru"
 SIGNAL_SELL_SCORE_VALUE = "{score} / 76"
 
 TR_COL_SCORE = "{v} skor"
+TR_TABLE_HINT = "Bir satıra tıklayınca o hisse Hisse Detay sekmesinde açılır."
 TR_COL_BUY = "{v} alım"
 TR_COL_SELL = "{v} satış"
 TR_SIGNAL_TODAY = {"kisa": "Bugün alım sinyali", "orta": "Bu hafta alım sinyali"}

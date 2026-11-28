@@ -536,11 +536,14 @@ def render(device: str, ctx: dict) -> None:
     all_symbols = sorted(all_stocks.keys())
     default_ticker = "THYAO" if "THYAO" in all_stocks else all_symbols[0]
 
+    # Varsayılan hisse oturum durumuyla verilir: Tarama/Takip tablosundan ya da bağlantıdan gelen
+    # hisse (app.py) aynı anahtarı ayarlar; ayrıca index verilirse Streamlit uyarı gösterir.
+    if st.session_state.get("hd_ticker") not in all_stocks:
+        st.session_state["hd_ticker"] = default_ticker
     with st.container(horizontal=True, vertical_alignment="bottom", gap="small", key="hd_controls"):
         ticker_raw = st.selectbox(
             HD_TICKER_LABEL,
             options=all_symbols,
-            index=all_symbols.index(default_ticker),
             format_func=symbol_formatter(all_stocks),
             placeholder=SYMBOL_PLACEHOLDER,
             key="hd_ticker",
