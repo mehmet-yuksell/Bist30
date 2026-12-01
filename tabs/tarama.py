@@ -1,7 +1,7 @@
 """BIST 100 Tarama sekmesi: bugünün alım ve satış sinyalleri, kısa vade fırsatları ve iki vadeli tablo.
 
-Sinyaller yalnızca Bluetsman Alım 1.2 ve Satım 1.2 göstergelerinden gelir (bluetsman.py, Pine
-kodunun birebir karşılığı): günlük vade günlük, haftalık vade haftalık barlarla. Veri feed.batch
+Sinyaller yalnızca Bluetsman v2 göstergelerinden gelir (bluetsman.py, pine/ klasöründeki Pine
+kodunun karşılığı): günlük vade günlük, haftalık vade haftalık barlarla. Veri feed.batch
 ile piyasa saatine göre güncel tutulur; sekme seans boyunca 15 dakikada bir kendini yeniler. Vade
 seçimi sayfanın üstündedir (app.py) ve tüm sekmelerde geçerlidir.
 """
@@ -11,6 +11,7 @@ from datetime import timedelta
 import pandas as pd
 import streamlit as st
 
+import bluetsman
 import feed
 import market
 import panel_veri as pv
@@ -141,7 +142,7 @@ NO_SIGNAL = "—"
 GA_HORIZON = 10       # günün adayının geçmiş başarısı: kaç işlem günü sonra
 GA_OTHERS_MAX = 4     # günün adayının altında gösterilen diğer adaylar
 VADELER = (pv.KISA, pv.ORTA)
-SELL_STYLE = {"sat": (t.DOWN_TEXT, "down"), "kar_al": (t.ACCENT_TEXT, "accent")}
+SELL_STYLE = {"stop": (t.STOP, "down"), "sat": (t.DOWN_TEXT, "down"), "kar_al": (t.WARN, "warn")}
 
 
 def _col(template: str, vade: str) -> str:
@@ -182,7 +183,7 @@ def _vade_tarama(ticker: str, name: str, sonuc: pd.DataFrame, price: float, chan
 
 @st.cache_data(max_entries=3, show_spinner=False)
 def _scan(data_key: str, _histories: dict) -> dict:
-    """Her hisse için iki vadenin Alım 1.2 ve Satım 1.2 sonucunu hesaplar; yalnızca ekran özetlerini döndürür.
+    """Her hisse için iki vadenin Bluetsman v2 sonucunu hesaplar; yalnızca ekran özetlerini döndürür.
 
     data_key verinin çekildiği an olduğundan aynı veri için hesap bir kez yapılır
     (`_histories` önbellek anahtarına katılmaz).
@@ -193,7 +194,7 @@ def _scan(data_key: str, _histories: dict) -> dict:
     # Sinyal tetikleri: "yarin" son mumdan sonraki mum için; "bugun" seans sürerken bugünkü mum için
     # (son mum henüz kapanmadığından bir önceki mumdan hesaplanır).
     tetikler = {"yarin": [], "bugun": []}
-    eksikler = {"yarin": [], "bugun": []}   # kesişime yakın ama tek koşulu tutmayanlar
+    eksikler = {"yarin": [], "bugun": []}   # kesişime yakın ama skoru 50'nin biraz altında kalanlar
     ikiler = {"yarin": [], "bugun": []}     # sinyale iki mum kalanlar (izleme listesi)
     last_date, last_week = None, None
     for ticker, name in BIST100_TICKERS.items():
@@ -226,7 +227,7 @@ def _scan(data_key: str, _histories: dict) -> dict:
                         tetikler[anahtar].append({"ticker": ticker, "name": name, "price": price, "change": change, **tetik})
                         continue
                     eksik = pv.eksik_kosullar(kaynak)
-                    if eksik and len(eksik["eksik"]) == 1:
+                    if eksik and eksik["skor"] >= bluetsman.MIN_SCORE - pv.YAKIN_SKOR_FARKI:
                         eksikler[anahtar].append({"ticker": ticker, "name": name, "price": price, "change": change, **eksik})
                     iki = pv.iki_gun_tetigi(kaynak)
                     if iki:
@@ -294,7 +295,7 @@ def _render_status(data: feed.Feed, last_date, is_open: bool) -> None:
 # ---------------------------------------------------------------------------
 
 def _render_tetik(scan: dict, provisional: bool) -> None:
-    """Sinyale bir mum kalan hisseler: hangi kapanış ve hacimle Alım 1.2 sinyali oluşur (yalnızca günlük).
+    """Sinyale bir mum kalan hisseler: hangi kapanış ve hacimle alım sinyali oluşur (yalnızca günlük).
     Seans sürerken bugünkü kapanış için, değilse bir sonraki işlem günü için hesaplanır."""
     anahtar = "bugun" if provisional else "yarin"
     liste = scan["tetikler"][anahtar]
@@ -309,7 +310,8 @@ def _render_tetik(scan: dict, provisional: bool) -> None:
         tagged_list([
             {"ticker": s["ticker"], "name": s["name"], "change": s["change"],
              "tags": [(BL_ITEM_LABELS[k], "warn") for k in s["eksik"]],
-             "meta": TT_MISSING_META.format(price=fmt_num(s["fiyat"], 2), pct=fmt_pct((s["fiyat"] / s["price"] - 1) * 100))}
+             "meta": TT_MISSING_META.format(price=fmt_num(s["fiyat"], 2), pct=fmt_pct((s["fiyat"] / s["price"] - 1) * 100),
+                                            score=fmt_num(s["skor"], 0))}
             for s in eksikler
         ])
     st.caption(TT_HISTORY)
@@ -350,8 +352,15 @@ def _tetik_kartlari(liste: list[dict]) -> None:
     ])
 
 
+def _uzaklik(oran: float | None) -> str:
+    """Kesişim için gereken artış: "%1,8"; bugünkü fiyat zaten yetiyorsa "fiyat yeter"; uzaksa "—"."""
+    if oran is None:
+        return "—"
+    return "fiyat yeter" if oran < 0.0005 else fmt_pct(oran * 100, signed=False)
+
+
 def _render_aday(scan: dict, provisional: bool) -> None:
-    """Günün adayı (yalnızca günlük vade): Alım 1.2'nin 7 koşulunu ve skor 70+ şartını sağlayan en
+    """Günün adayı (yalnızca günlük vade): pozisyonu boş, kesişime en fazla %3 uzak ve skoru 70+ olan en
     yüksek skorlu hisse; altında diğer adaylar ve kuralın geçmişteki gerçek sonucu."""
     section_title(GA_TITLE, GA_CAPTION)
     adaylar = scan["adaylar"]
@@ -362,7 +371,7 @@ def _render_aday(scan: dict, provisional: bool) -> None:
         gecmis = a["once"] > 0
         yakin = a.get("yakin", False)
         if yakin:
-            st.caption(GA_NEAR.format(kosul=a["kosul"]))
+            st.caption(GA_NEAR)
         elif gecmis:
             st.caption(GA_PAST.format(when=VADE_ONCE[pv.KISA].format(days=a["once"])))
         rozet = VADE_ONCE[pv.KISA].format(days=a["once"]) if gecmis else (TS_PROVISIONAL_BADGE if provisional else None)
@@ -373,7 +382,7 @@ def _render_aday(scan: dict, provisional: bool) -> None:
             "price": fmt_num(a["price"], 2), "change": a["change"],
             "badge": f"{ad} · {rozet}" if rozet else ad, "badge_tone": "warn" if yakin else "accent",
             "rows": satirlar + [
-                (GA_CONDITIONS, f"{a['kosul']}/8"),
+                (GA_CONDITIONS, _uzaklik(a["uzaklik"])),
                 (TS_RSI, fmt_num(a["rsi"], 1)),
                 (TS_VOLUME, TS_VOLUME_VALUE.format(ratio=fmt_num(a["volume_ratio"], 2))),
                 (SIGNAL_ADX, fmt_num(a["adx"], 1)),
@@ -384,7 +393,7 @@ def _render_aday(scan: dict, provisional: bool) -> None:
             st.caption(GA_OTHERS)
             tagged_list([
                 {"ticker": d["ticker"], "name": d["name"], "change": d["change"], "tags": [],
-                 "meta": f"skor {d['skor']:.0f} · {d['kosul']}/8 koşul · {fmt_num(d['price'], 2)}"}
+                 "meta": f"skor {d['skor']:.0f} · kesişime {_uzaklik(d['uzaklik'])} · {fmt_num(d['price'], 2)}"}
                 for d in digerleri
             ])
     g = scan["aday_gecmisi"]

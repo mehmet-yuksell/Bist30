@@ -104,16 +104,18 @@ EXPLANATIONS = {
         "sabittir; bu hisseye özel olarak optimize edilmemiştir."
     ),
     "bluetsman": (
-        "Bluetsman Alım 1.2 ve Satım 1.2, TradingView'deki iki Pine göstergesinin birebir karşılığıdır; "
-        "günlük vadede günlük, haftalık vadede haftalık mumlarla hesaplanır. Alım sinyali için sekiz "
-        "koşulun hepsi aynı mumda sağlanmalı: EMA 13'ün EMA 34'ü yukarı kesmesi, hacmin 20 mumluk "
-        "ortalamanın 1,05 katını aşması, RSI(14) > 50, momentum (kapanış farkı) > 0, MACD histogramı > 0, "
-        "fiyatın EMA 34 üzerinde olması, Supertrend'in (ATR 10, çarpan 3) yukarı olması ve ADX(14) > 20. "
-        "Alım skoru (0-100) her mumda bu koşulların puanlarından toplanır. Satış sinyali, Supertrend "
-        "(ATR 10, çarpan 2,5) yukarıyken EMA 5'in EMA 13'ü aşağı kestiği mumda oluşur; skor RSI > 50 (10), "
-        "hacim (10), 2 mumluk momentum > 0 (15), MACD histogramı > 0 (6), ADX(7) > 20 (15), kesişim (10) ve "
-        "Supertrend (10) puanlarının toplamıdır. Skor 61 ve üstüyse SAT, 40-60 arasıysa KAR AL gösterilir. "
-        "Fiyatlar TradingView gibi yalnızca bölünmeye göre düzeltilir (temettü düzeltmesi yok)."
+        "Bluetsman v2, TradingView'deki iki Pine göstergesinin (Bluetsman-Alım ve Bluetsman-Sat) Python "
+        "karşılığıdır; günlük vadede günlük, haftalık vadede haftalık mumlarla hesaplanır. Alım sinyali, EMA 13 "
+        "EMA 34'ü yukarı kestiği mumda alım skoru en az 50 ise oluşur (70 ve üstü güçlü). Alım skoru (0-100) "
+        "her mumda yedi bileşenden hesaplanır: Supertrend yukarı (20), ADX > 20 ve +DI baskın (15), RSI 50-65 "
+        "(15, 75 üstünde yarıya iner), MACD histogramı (15), hacim ortalamanın 1-2 katı (15), 5 mumluk momentum "
+        "(10) ve fiyatın EMA 34 üzerinde olması (10); MACD ve momentum ATR'ye bölünür. Satış sinyali EMA 5 EMA "
+        "13'ü aşağı kestiği mumda oluşur; satış skoru yalnızca düşüş teyitlerinden hesaplanır (Supertrend aşağı, "
+        "−DI baskın, RSI zayıflaması, düşen MACD, kırmızı mumda hacim, negatif momentum, fiyat EMA 13 altında). "
+        "Skor 70 ve üstüyse SAT, 50-69 ise KAR AL. KAR AL pozisyonu kapatmaz (pozisyon başına bir kez); kapanış "
+        "alış fiyatı − 2 × ATR(14) altına inerse STOP. Sinyaller pozisyon takibiyle üretilir: pozisyon açıkken "
+        "yeni alım, pozisyon yokken satış sinyali çıkmaz. Fiyatlar TradingView gibi yalnızca bölünmeye göre "
+        "düzeltilir (temettü düzeltmesi yok)."
     ),
     "usd_view": (
         "Türk Lirası yüksek enflasyon ve kur hareketleri nedeniyle zaman "
@@ -368,7 +370,7 @@ TK_UPLOAD_OK = "{n} hisselik liste yüklendi."
 TK_UPLOAD_BAD = "Liste yüklenemedi: {hata}"
 
 # ---------------------------------------------------------------------------
-# Bluetsman Alım 1.2 ve Satım 1.2 (bluetsman.py, TradingView Pine kodlarının karşılığı)
+# Bluetsman v2 (bluetsman.py, pine/ klasöründeki TradingView Pine kodlarının karşılığı)
 # ---------------------------------------------------------------------------
 
 VADE_LABEL = "Vade"
@@ -380,15 +382,15 @@ VADE_BUGUN = {"kisa": "Bugün", "orta": "Bu hafta"}
 
 AL_TITLE = {"kisa": "Bugünün Alım Sinyalleri", "orta": "Bu Haftanın Alım Sinyalleri"}
 AL_CAPTION = (
-    "Bluetsman Alım 1.2: sekiz koşulun hepsi son mumda sağlandı (EMA 13 EMA 34'ü yukarı kesti, hacim, RSI, "
-    "momentum, MACD, fiyat > EMA 34, Supertrend, ADX). Skora göre sıralı."
+    "Bluetsman v2: son mumda EMA 13 EMA 34'ü yukarı kesti ve alım skoru en az 50 (70+ güçlü). Pozisyonu "
+    "açık hisselerde yeni alım sinyali çıkmaz. Skora göre sıralı."
 )
 AL_NONE = {"kisa": "Bugün alım sinyali yok", "orta": "Bu hafta alım sinyali yok"}
 
 ST_TITLE = {"kisa": "Bugünün Satış Sinyalleri", "orta": "Bu Haftanın Satış Sinyalleri"}
 ST_CAPTION = (
-    "Bluetsman Satım 1.2: Supertrend yukarıyken EMA 5 EMA 13'ü aşağı kesti. Skor 61 ve üstü SAT, "
-    "40-60 arası KAR AL."
+    "Bluetsman v2: açık pozisyonda EMA 5 EMA 13'ü aşağı kesti (satış skoru 70+ SAT, 50-69 KAR AL) ya da "
+    "kapanış stop seviyesinin (alış − 2 × ATR) altına indi (STOP)."
 )
 ST_NONE = {"kisa": "Bugün satış sinyali yok", "orta": "Bu hafta satış sinyali yok"}
 ST_RECENT_TITLE = {"kisa": "Son 5 günün satış sinyalleri", "orta": "Son 5 haftanın satış sinyalleri"}
@@ -396,42 +398,41 @@ ST_RECENT_META = "{when} · skor {score} · sinyal fiyatı {price}"
 
 KF_TITLE = "Kısa Vade Fırsatları"
 KF_CAPTION = {
-    "kisa": "Son 5 günde Alım 1.2 sinyali gelen ve o günden bu yana satış sinyali gelmeyen hisseler.",
-    "orta": "Son 5 haftada Alım 1.2 sinyali gelen ve o haftadan bu yana satış sinyali gelmeyen hisseler.",
+    "kisa": "Son 5 günde alım sinyali gelen ve pozisyonu hâlâ açık (SAT ya da STOP gelmemiş) hisseler.",
+    "orta": "Son 5 haftada alım sinyali gelen ve pozisyonu hâlâ açık (SAT ya da STOP gelmemiş) hisseler.",
 }
 KF_NONE = {
-    "kisa": "Son 5 günde satış sinyali gelmemiş alım sinyali yok.",
-    "orta": "Son 5 haftada satış sinyali gelmemiş alım sinyali yok.",
+    "kisa": "Son 5 günde pozisyonu hâlâ açık alım sinyali yok.",
+    "orta": "Son 5 haftada pozisyonu hâlâ açık alım sinyali yok.",
 }
 
 TT_TITLE = {False: "Yarın Sinyal Verebilir", True: "Bugün Kapanışta Sinyal Verebilir"}
 TT_CAPTION = (
-    "Alım 1.2 sinyaline bir mum kalan hisseler: gösterilen fiyatın üstünde kapanır ve hacim 20 günlük "
-    "ortalamanın gösterilen katını geçerse, sekiz koşulun hepsi sağlanır. Fiyat, EMA 13'ün EMA 34'ü yukarı "
-    "kesmesi için gereken kapanıştan hesaplanır; sinyale en yakın olan önce."
+    "Alım sinyaline bir mum kalan hisseler: gösterilen fiyatın üstünde kapanır ve hacim 20 günlük ortalamanın "
+    "gösterilen katını geçerse EMA 13 EMA 34'ü keser ve alım skoru 50'yi aşar. Fiyat, kesişim için gereken "
+    "kapanıştan hesaplanır; pozisyonu açık hisseler dahil değildir. Sinyale en yakın olan önce."
 )
-TT_NONE = {False: "Yarın sinyal verebilecek hisse yok (gereken kapanış %5'ten uzak ya da koşullar tutmuyor)",
+TT_NONE = {False: "Yarın sinyal verebilecek hisse yok (gereken kapanış %5'ten uzak ya da skor yetmiyor)",
            True: "Bugün kapanışta sinyal verebilecek hisse yok"}
 TT_BADGE = "Sinyale 1 mum"
-TT_MISSING_TITLE = "Kesişime yakın ama bir koşulu tutmuyor (o koşul düzelmeden sinyal oluşmaz)"
-TT_MISSING_META = "kesişim için kapanış ≥ {price} ({pct})"
+TT_MISSING_TITLE = "Kesişime yakın ama alım skoru 50'nin biraz altında (etiketler puanı zayıf kalan bileşenler)"
+TT_MISSING_META = "kesişim için kapanış ≥ {price} ({pct}) · o fiyatta skor {score}"
 TT_HISTORY = (
-    "Son 2 yılda (500 işlem günü) gerçek Alım 1.2 sinyallerinin %92'si bir akşam önce bu listedeydi; listedeki "
-    "hisselerin %19'u ertesi gün sinyal verdi. Gereken fiyattan alım emri, 10 işlem günü sonra BIST 100 "
-    "ortalamasından iyi sonuç vermedi."
+    "Liste, ertesi günün hacmini ortalamanın 1,05 katı varsayarak hesaplanır; gerçek hacim ve fiyat farklı "
+    "gelirse sinyal oluşmayabilir. Gereken fiyattan alım emri vermek için tek başına yeterli değildir."
 )
 IG_TITLE = {False: "2 Gün Sonra Sinyal Verebilir", True: "Yarın Kapanışta Sinyal Verebilir"}
 IG_CAPTION = (
-    "Alım 1.2 sinyaline iki mum kalan hisseler (izleme listesi): iki gün art arda yükselirse ikinci günün "
-    "kapanışında sekiz koşulun hepsi sağlanır. Ertesi akşam koşullar sürüyorsa hisse kesin fiyatla bir üstteki "
-    "listeye geçer."
+    "Alım sinyaline iki mum kalan hisseler (izleme listesi): iki gün art arda yükselirse ikinci günün "
+    "kapanışında EMA 13 EMA 34'ü keser ve alım skoru 50'yi aşar. Ertesi akşam durum sürüyorsa hisse kesin "
+    "fiyatla bir üstteki listeye geçer."
 )
 IG_NONE = "Sinyale iki mum kalan hisse yok"
 IG_BADGE = "Sinyale 2 mum"
 IG_META = "2. gün kapanış ≥ {price} ({pct}) · günde ≈ {daily} yükseliş · beklenen skor {score}"
 IG_HISTORY = (
-    "Son 2 yılda gerçek Alım 1.2 sinyallerinin %79'u iki akşam önce bu listedeydi; listedeki hisselerin yalnızca "
-    "%7'si iki gün sonra sinyal verdi. Bu yüzden alım yeri değil, yarının listesini erken görmek içindir."
+    "İki günlük yükseliş varsayımına dayanır; listedeki hisselerin çoğu iki gün sonra sinyal vermez. Alım "
+    "yeri değil, yarının listesini erken görmek içindir."
 )
 TT_PRICE = "Gereken kapanış"
 TT_PRICE_VALUE = "≥ {price}"
@@ -441,13 +442,17 @@ TT_VOLUME_VALUE = "ortalamanın ≥ {ratio}×"
 TT_SCORE = "Beklenen skor"
 BL_TRIGGER = {False: "Yarın sinyal için: kapanış ≥ {price} ({pct}) ve hacim ortalamanın ≥ {ratio}×.",
               True: "Bugün kapanışta sinyal için: kapanış ≥ {price} (şu andan {pct}) ve hacim ortalamanın ≥ {ratio}×."}
-BL_TRIGGER_MISSING = "Kesişim için kapanış ≥ {price} ({pct}) yeterli ama şu koşul tutmuyor: {missing}."
+BL_TRIGGER_MISSING = (
+    "Kesişim için kapanış ≥ {price} ({pct}) yeterli ama o fiyatta alım skoru {score} (50 gerekir); "
+    "zayıf kalan: {missing}."
+)
 BL_TRIGGER_TWO = {False: "Sinyale 2 mum: 2 gün sonra kapanış ≥ {price} ({pct}, günde ≈ {daily} yükselişle).",
                   True: "Sinyale 2 mum: yarın kapanış ≥ {price} (şu andan {pct}, günde ≈ {daily} yükselişle)."}
 GA_TITLE = "Günün Adayı"
 GA_CAPTION = (
-    "Alım 1.2'nin kesişim dışındaki yedi koşulu bugün sağlanan ve skoru 70 ya da üstü olan hisselerden "
-    "en yüksek skorlusu. Tam alım sinyali (sekiz koşul) seyrek olduğu için her gün bakılacak bir aday verir."
+    "Pozisyonu boş, EMA 13'ü EMA 34'e kesişim için gereken kapanış en fazla %3 yukarıda olan ve alım skoru "
+    "70 ya da üstü hisselerden en yüksek skorlusu: sinyale en yakın güçlü hisse. Alım sinyali seyrek olduğu "
+    "için her gün bakılacak bir aday verir."
 )
 GA_BADGE = "Günün adayı"
 GA_NONE = "Bugün gösterilecek aday yok"
@@ -455,18 +460,18 @@ GA_OTHERS = "Diğer adaylar"
 GA_PAST = "Bugün koşulları sağlayan aday yok; aşağıdaki aday {when} seçildi (son 3 işlem günü içinde)."
 GA_SINCE = "Aday günü → şimdi"
 GA_NEAR = (
-    "Son 3 işlem gününde tam aday yok. Trendi yukarı olan hisselerden koşulların en çoğunu sağlayan en "
-    "güçlüsü gösteriliyor: Alım 1.2'nin 8 koşulundan {kosul} tanesi sağlanıyor."
+    "Son 3 işlem gününde tam aday yok. Pozisyonu boş ve kesişime en fazla %5 uzak hisselerden skoru en "
+    "yüksek olan gösteriliyor."
 )
 GA_NEAR_BADGE = "Yakın aday"
-GA_CONDITIONS = "Koşul"
+GA_CONDITIONS = "Kesişime"
 GA_HISTORY = (
     "Son 2 yılda bu kuralın her gün seçtiği aday ({n} seçim), ertesi gün açılıştan {h} işlem günü sonraki "
     "kapanışa %{pct} oranında artıda kapandı; ortalama değişim {avg}."
 )
 SIGNAL_ADX = "ADX"
 SIGNAL_SELL_SCORE = "Satış skoru"
-SIGNAL_SELL_SCORE_VALUE = "{score} / 76"
+SIGNAL_SELL_SCORE_VALUE = "{score} / 100"
 
 TR_COL_SCORE = "{v} skor"
 TR_TABLE_HINT = "Bir satıra tıklayınca o hisse Hisse Detay sekmesinde açılır."
@@ -480,53 +485,55 @@ TR_NO_SIGNALS = {
     "orta": "Son {days} haftada hiçbir BIST 100 hissesinde alım ya da satış sinyali oluşmadı.",
 }
 TR_LIST_CAPTION = (
-    "Skor: Alım 1.2'nin 0-100 skoru (her mumda hesaplanır). Alım ve satış sütunları son 10 mumdaki en yeni "
-    "sinyaldir. Koşul koşul ayrıntı Hisse Detay sekmesinde."
+    "Skor: Bluetsman v2 alım skoru (0-100, her mumda hesaplanır). Alım ve satış sütunları son 10 mumdaki en "
+    "yeni sinyaldir. Bileşen bileşen ayrıntı Hisse Detay sekmesinde."
 )
 TR_LIST_META_VADE = "Günlük {k} · Haftalık {o} · RSI {rsi}"
 
-BL_TITLE = "Bluetsman Alım 1.2 ve Satım 1.2"
+BL_TITLE = "Bluetsman v2"
 BL_CAPTION = {
-    "kisa": "TradingView'deki Pine göstergelerinin birebir karşılığı; günlük mumlar, bölünmeye göre düzeltilmiş fiyat.",
-    "orta": "TradingView'deki Pine göstergelerinin birebir karşılığı; haftalık mumlar, bölünmeye göre düzeltilmiş fiyat.",
+    "kisa": "TradingView'deki Bluetsman-Alım ve Bluetsman-Sat göstergelerinin karşılığı; günlük mumlar, bölünmeye göre düzeltilmiş fiyat.",
+    "orta": "TradingView'deki Bluetsman-Alım ve Bluetsman-Sat göstergelerinin karşılığı; haftalık mumlar, bölünmeye göre düzeltilmiş fiyat.",
 }
 BL_STATUS_TODAY = {"kisa": "Bugün alım sinyali (skor {score})", "orta": "Bu hafta alım sinyali (skor {score})"}
 BL_STATUS_TODAY_PROVISIONAL = "Ön alım sinyali (skor {score}) · mum kapanınca kesinleşir"
 BL_STATUS_RECENT = "Son alım sinyali {when} ({date}, skor {score})"
 BL_STATUS_NONE = {"kisa": "Son {days} işlem gününde alım sinyali yok", "orta": "Son {days} haftada alım sinyali yok"}
 BL_STATUS_NO_DATA = "Göstergeler için yeterli veri yok (en az 60 gün ya da 40 hafta); tarih aralığını genişletin."
-BL_MET = "Sinyal için sekiz koşulun hepsi gerekir: bugün {met}/{total} sağlanıyor."
+BL_MET = "Sinyal: EMA 13 EMA 34'ü yukarı kestiği mumda alım skoru en az 50 (70 ve üstü güçlü)."
+BL_POSITION_OPEN = "Pozisyon açık: alış {price} ({when}) · stop {stop} · K/Z {pl}"
+BL_POSITION_OPEN_KAR_AL = "Pozisyon açık, KAR AL alındı: alış {price} ({when}) · stop {stop} · K/Z {pl}"
+BL_POSITION_NONE = "Pozisyon boşta."
 BL_SCORE_LABEL = "Alım skoru (0-100)"
 BL_ITEM_LABELS = {
-    "ema_cross": "EMA 13 ↑ EMA 34",
-    "volume": "Hacim > ort. ×1,05",
-    "rsi": "RSI > 50",
-    "momentum": "Momentum > 0",
-    "macd": "MACD histogram > 0",
-    "price_above": "Fiyat > EMA 34",
-    "supertrend": "Supertrend yukarı",
-    "adx": "ADX > 20",
+    "trend": "Supertrend yukarı",
+    "adx": "ADX > 20, +DI baskın",
+    "rsi": "RSI 50-65",
+    "macd": "MACD histogramı",
+    "volume": "Hacim (ort. 1-2×)",
+    "momentum": "Momentum (5 mum)",
+    "price": "Fiyat > EMA 34",
 }
-ST_CARD_TITLE = "Satım 1.2"
+ST_CARD_TITLE = "Satış skoru"
 ST_STATUS_TODAY = {"kisa": "Bugün {ad} sinyali (skor {score})", "orta": "Bu hafta {ad} sinyali (skor {score})"}
 ST_STATUS_RECENT = "Son satış sinyali: {ad}, {when} ({date}, skor {score})"
 ST_STATUS_NONE = {"kisa": "Son {days} işlem gününde satış sinyali yok", "orta": "Son {days} haftada satış sinyali yok"}
 ST_RULE = (
-    "Satış sinyali: Supertrend yukarıyken EMA 5 EMA 13'ü aşağı keser. Puanlar bugünkü koşullardır; skor "
-    "61-76 SAT, 40-60 KAR AL. Hacim, Pine'daki gibi son 20 satış sinyali mumunun ortalamasıyla karşılaştırılır."
+    "Satış sinyali: açık pozisyonda EMA 5 EMA 13'ü aşağı keser; satış skoru 70+ SAT, 50-69 KAR AL (pozisyonu "
+    "kapatmaz, pozisyon başına bir kez). Kapanış alış − 2 × ATR(14) altına inerse STOP. Puanlar bugünkü değerlerdir."
 )
-ST_SCORE_LABEL = "Satış koşulları (en fazla 76)"
+ST_SCORE_LABEL = "Satış skoru (0-100)"
 ST_ITEM_LABELS = {
-    "rsi": "RSI > 50",
-    "volume": "Hacim > son 20 satış sinyali ort. ×1,05",
-    "momentum": "Momentum (2 mum) > 0",
-    "macd": "MACD histogram > 0",
-    "adx": "ADX (7) > 20",
-    "ema_cross": "EMA 5 ↓ EMA 13",
-    "trend_up": "Supertrend yukarı",
+    "trend": "Supertrend aşağı",
+    "adx": "ADX > 20, −DI baskın",
+    "rsi": "RSI zayıflıyor",
+    "macd": "MACD histogramı düşüyor",
+    "volume": "Kırmızı mumda hacim",
+    "momentum": "Negatif momentum",
+    "price": "Fiyat < EMA 13",
 }
 BL_HISTORY_TITLE = "Geçmiş sinyaller (seçili tarih aralığı)"
-BL_HISTORY_SUMMARY = "{alim} alım · {kar_al} KAR AL · {sat} SAT sinyali"
+BL_HISTORY_SUMMARY = "{alim} alım · {kar_al} KAR AL · {sat} SAT · {stop} STOP sinyali"
 BL_HISTORY_EMPTY = "Seçili tarih aralığında hiç sinyal oluşmadı."
 BL_HISTORY_CAPTION = {
     "kisa": "{n} gün sonra: sinyal günü kapanışından {n} işlem günü sonraki kapanışa değişim.",
@@ -537,16 +544,17 @@ BL_COL_KIND = "Sinyal"
 BL_COL_SCORE = "Skor"
 BL_COL_CLOSE = "Kapanış"
 BL_COL_FORWARD = {"kisa": "{n} gün sonra", "orta": "{n} hafta sonra"}
-BL_KIND_LABELS = {"alim": "Alım", "kar_al": "KAR AL", "sat": "SAT"}
+BL_KIND_LABELS = {"alim": "Alım", "kar_al": "KAR AL", "sat": "SAT", "stop": "STOP"}
 
 CHART_SERIES_BL_SELL = "EMA 5"
 CHART_KAR_AL = "KAR AL"
 CHART_SAT = "SAT"
+CHART_STOP = "STOP"
 HD_INDICATOR_EMA5 = "EMA 5"
 HD_WEEKLY_INDICATORS = "Haftalık vadede mumlar ve göstergeler haftalıktır (SMA 50 = 50 hafta)."
 KR_WEEKLY_NOTE = "Haftalık vadede getiri ve korelasyon haftalık kapanışlarla hesaplanır."
 
 TK_SUMMARY_CAPTION = (
-    "Yalnızca Alım 1.2 ve Satım 1.2 sinyallerine dayalı hatırlatmadır (son 5 mum, iki vade)."
+    "Yalnızca Bluetsman v2 alım, satış ve STOP sinyallerine dayalı hatırlatmadır (son 5 mum, iki vade)."
 )
 TK_COL_SCORE = "{v} skor"

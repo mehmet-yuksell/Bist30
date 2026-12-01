@@ -6,9 +6,9 @@
 - "Şimdi yenile" anahtara bir sayaç ekler (en fazla 2 dakikada bir, tüm kullanıcılar için).
 - İndirme başarısız olursa ya da veri boş/eksik gelirse son başarılı veri döner (stale=True).
 - Uzun geçmiş (2000'den bu yana) günde bir kez, hisse başına indirilip süreçte tutulur ve güncel
-  verinin önüne eklenir (with_history). Satım 1.2'nin hacim koşulu son 20 satış sinyalinin
-  ortalamasını kullandığı için TradingView'deki sonuç ancak uzun geçmişle tutar (bkz.
-  bluetsman.signal_bar_volume). Uzun geçmiş inemezse güncel veriyle devam edilir, sonra yeniden denenir.
+  verinin önüne eklenir (with_history). Bluetsman v2'nin pozisyon durumu (açık pozisyon, KAR AL
+  alındı mı) geçmişe bağlı olduğu için uzun geçmiş başlangıç etkisini siler. Uzun geçmiş inemezse
+  güncel veriyle devam edilir, sonra yeniden denenir.
 """
 
 import threading

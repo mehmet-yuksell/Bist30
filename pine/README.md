@@ -1,15 +1,16 @@
 # Bluetsman v2 — TradingView Pine Script göstergeleri
 
 Bu klasördeki iki dosya, Bluetsman Alım 1.2 ve Satım 1.2 göstergelerinin yeniden yazılmış
-**v2 taslağıdır**. Panel (`bluetsman.py`) hâlâ **1.2** mantığını kullanır; v2 TradingView'da
-denenip onaylanınca panele taşınacak.
+**v2 sürümüdür**. Panel (`bluetsman.py`) bu iki göstergenin varsayılan ayarlarla Python karşılığını
+çalıştırır; TradingView'da da varsayılan ayarlarla kullanırsan aynı sinyalleri görürsün.
 
 | Dosya | Gösterge |
 |---|---|
 | `bluetsman-alim-v2.pine` | Bluetsman-Alım: EMA 13/34 yukarı kesişimi + 0–100 alım skoru |
 | `bluetsman-sat-v2.pine` | Bluetsman-Sat: EMA 5/13 aşağı kesişimi + 0–100 satış skoru, KÂR AL / SAT / STOP |
 
-**Durum:** TradingView derleyicisinde henüz derlenmedi; sinyaller grafikte doğrulanmadı.
+**Durum:** Python karşılığı birim testleriyle doğrulandı; Pine kodları TradingView derleyicisinde
+henüz derlenmedi.
 
 ## v2'de 1.2'ye göre değişenler
 

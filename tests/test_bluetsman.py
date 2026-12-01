@@ -1,4 +1,4 @@
-"""bluetsman.py için testler. Beklenen değerler Pine Script tanımlarından elle hesaplanmıştır."""
+"""bluetsman.py (Bluetsman v2) için testler. Beklenen değerler Pine Script tanımlarından elle hesaplanmıştır."""
 
 import sys
 from pathlib import Path
@@ -10,8 +10,18 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import bluetsman
-from bluetsman import compute, condition_score, latest_status, rma, signal_history, true_range
-from indicators import ema
+from bluetsman import (
+    _position_machine,
+    bars_since,
+    compute,
+    crossover,
+    crossunder,
+    dmi,
+    rma,
+    scale,
+    supertrend,
+    true_range,
+)
 
 
 def _ohlcv(close: np.ndarray, volume: np.ndarray | None = None) -> pd.DataFrame:
@@ -37,184 +47,194 @@ def _reversal_df() -> pd.DataFrame:
     return _ohlcv(np.concatenate([down, up]), volume)
 
 
-def test_condition_score_scales_and_clips():
-    values = pd.Series([-1.0, 0.0, 1.0, 2.0, 3.0])
-    result = condition_score(values, 0, 2, 15)
-    assert result.tolist() == pytest.approx([0, 0, 7.5, 15, 15])
+def _random_walk(n: int = 600, seed: int = 7) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    close = 50 * np.exp(np.cumsum(rng.normal(0.0005, 0.02, n)))
+    return _ohlcv(close, rng.uniform(5e5, 2e6, n))
+
+
+# ---------------------------------------------------------------------------
+# Pine fonksiyonlarının karşılıkları
+# ---------------------------------------------------------------------------
+
+def test_scale_maps_low_high_and_clips():
+    s = scale(pd.Series([0.0, 5.0, 10.0, 20.0, -3.0, np.nan]), 0, 10)
+    assert s.tolist() == [0.0, 0.5, 1.0, 1.0, 0.0, 0.0]   # NaN → 0 (Pine'da olcekle(na) = 0)
+    assert scale(pd.Series([5.0]), 10, 10).tolist() == [0.0]
 
 
 def test_rma_seeds_with_sma_then_wilder():
-    # Pine ta.rma(3): ilk değer sma = 2; sonra (1/3)*x + (2/3)*önceki
-    result = rma(pd.Series([1.0, 2.0, 3.0, 4.0, 5.0]), 3)
-    assert result.iloc[:2].isna().all()
-    assert result.iloc[2] == pytest.approx(2.0)
-    assert result.iloc[3] == pytest.approx(8 / 3)
-    assert result.iloc[4] == pytest.approx(31 / 9)
+    s = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0])
+    out = rma(s, 3)
+    assert out.iloc[:2].isna().all()
+    assert out.iloc[2] == pytest.approx(2.0)                   # (1+2+3)/3
+    assert out.iloc[3] == pytest.approx(4 / 3 + 2.0 * 2 / 3)   # alpha=1/3
+    assert out.iloc[4] == pytest.approx(5 / 3 + out.iloc[3] * 2 / 3)
 
 
 def test_rma_skips_leading_nan():
-    result = rma(pd.Series([np.nan, 1.0, 2.0, 3.0]), 2)
-    assert result.iloc[:2].isna().all()
-    assert result.iloc[2] == pytest.approx(1.5)
-    assert result.iloc[3] == pytest.approx(2.25)
+    out = rma(pd.Series([np.nan, 2.0, 4.0, 6.0]), 2)
+    assert np.isnan(out.iloc[1])
+    assert out.iloc[2] == pytest.approx(3.0)
+    assert out.iloc[3] == pytest.approx(0.5 * 6 + 0.5 * 3)
 
 
 def test_true_range_first_bar():
     df = _ohlcv(np.array([10.0, 11.0, 9.0]))
-    assert np.isnan(true_range(df).iloc[0])  # ta.tr: önceki kapanış yok -> na
-    assert true_range(df, handle_na=True).iloc[0] == pytest.approx(10.1 - 9.9)  # ta.atr içindeki
-    # 3. gün: max(9.09-8.91, |9.09-11|, |8.91-11|) = 2.09
-    assert true_range(df).iloc[2] == pytest.approx(2.09)
+    assert np.isnan(true_range(df).iloc[0])
+    assert true_range(df, handle_na=True).iloc[0] == pytest.approx(df["High"].iloc[0] - df["Low"].iloc[0])
+    # 2. bar: max(H-L, |H-C1|, |L-C1|)
+    h, l, c1 = df["High"].iloc[1], df["Low"].iloc[1], df["Close"].iloc[0]
+    assert true_range(df).iloc[1] == pytest.approx(max(h - l, abs(h - c1), abs(l - c1)))
 
 
-def test_ema_cross_matches_sign_change():
+def test_bars_since():
+    out = bars_since(pd.Series([False, True, False, False, True, False]))
+    assert np.isnan(out.iloc[0])
+    assert out.iloc[1:].tolist() == [0, 1, 2, 0, 1]
+
+
+def test_cross_uses_or_equal_on_previous_bar():
+    a = pd.Series([1.0, 2.0, 3.0, 2.0])
+    b = pd.Series([2.0, 2.0, 2.0, 2.0])
+    assert crossover(a, b).tolist() == [False, False, True, False]    # önceki bar a == b de sayılır
+    assert crossunder(a, b).tolist() == [False, False, False, False]  # 2.0 < 2.0 değil
+    assert crossunder(pd.Series([3.0, 1.0]), pd.Series([2.0, 2.0])).tolist() == [False, True]
+
+
+def test_dmi_direction_follows_trend():
+    up = _ohlcv(np.linspace(50, 100, 120))
+    plus, minus, adx = dmi(up)
+    assert plus.iloc[-1] > minus.iloc[-1] and adx.iloc[-1] > 40
+    down = _ohlcv(np.linspace(100, 50, 120))
+    plus, minus, adx = dmi(down)
+    assert minus.iloc[-1] > plus.iloc[-1] and adx.iloc[-1] > 40
+    assert adx.iloc[:20].isna().all()   # DI'lar 14, ADX 14 mumla ısınır
+
+
+def test_supertrend_direction_and_ratchet():
+    up = _ohlcv(np.linspace(50, 100, 120))
+    line, direction = supertrend(up, 3.0, 10)
+    assert direction.iloc[0] == 1                          # ilk bar (ATR yok): düşüş varsayılır
+    assert direction.iloc[-1] == -1                        # yükselişte −1
+    tail = line.iloc[-60:]
+    assert (tail.diff().dropna() >= 0).all()               # yükselişte alt bant geri gelmez
+    assert (tail <= up["Low"].iloc[-60:]).all()
+    down = _ohlcv(np.linspace(100, 50, 120))
+    assert supertrend(down, 3.0, 10)[1].iloc[-1] == 1
+
+
+# ---------------------------------------------------------------------------
+# Skorlar
+# ---------------------------------------------------------------------------
+
+def test_weights_sum_to_100():
+    assert sum(bluetsman.MAX_POINTS.values()) == 100
+    assert sum(bluetsman.SELL_POINTS.values()) == 100
+
+
+def test_component_points_add_up_to_score_and_stay_in_range():
+    out = compute(_random_walk())
+    for prefix, score, weights in (("", "score", bluetsman.MAX_POINTS), ("s_", "s_sell_score", bluetsman.SELL_POINTS)):
+        points = out[[f"{prefix}p_{c}" for c in bluetsman.COMPONENTS]].sum(axis=1)
+        assert (points - out[score]).abs().max() < 1e-9
+        assert out[score].between(0, 100).all()
+        for c in bluetsman.COMPONENTS:
+            assert out[f"{prefix}f_{c}"].between(0, 1).all()
+            assert (out[f"{prefix}p_{c}"] == out[f"{prefix}f_{c}"] * weights[c]).all()
+
+
+def test_rsi_overbought_halves_rsi_points():
+    out = compute(_random_walk(900, seed=11))
+    yuksek = out["rsi_value"] >= bluetsman.RSI_OVERBOUGHT
+    assert yuksek.any()
+    assert (out.loc[yuksek, "f_rsi"] == 0.5).all()
+    tam = (out["rsi_value"] >= bluetsman.RSI_FULL) & ~yuksek
+    assert (out.loc[tam, "f_rsi"] == 1.0).all()
+
+
+def test_sell_score_ignores_bullish_signs():
+    out = compute(_ohlcv(np.linspace(50, 100, 150)))
+    son = out.iloc[-1]
+    # Kesintisiz yükselişte satış tarafındaki düşüş teyitleri sıfır puan alır
+    for c in ("trend", "momentum", "price", "volume"):
+        assert son[f"s_f_{c}"] == 0.0
+    assert son["s_sell_score"] < bluetsman.MIN_SCORE
+
+
+# ---------------------------------------------------------------------------
+# Sinyaller ve pozisyon
+# ---------------------------------------------------------------------------
+
+def test_reversal_produces_buy_signal_on_cross_with_score():
     df = _reversal_df()
-    result = compute(df)
-    diff = ema(df["Close"], 13) - ema(df["Close"], 34)
-    expected = (diff > 0) & (diff.shift(1) <= 0)
-    assert result["ema_cross"].equals(expected)
-    assert result["ema_cross"].sum() >= 1
+    out = compute(df)
+    alimlar = out.index[out["buy_signal"]]
+    assert len(alimlar) >= 1
+    ilk = out.loc[alimlar[0]]
+    assert ilk["ema_cross"] and ilk["score"] >= bluetsman.MIN_SCORE
+    assert ilk["pozisyonda"] and ilk["alis_fiyati"] == df.loc[alimlar[0], "Close"]
 
 
-def test_reversal_produces_buy_signal_with_all_conditions():
-    result = compute(_reversal_df())
-    signals = result[result["buy_signal"]]
-
-    assert len(signals) >= 1
-    assert signals[list(bluetsman.CONDITIONS)].all(axis=None)
-    # Sinyal günü EMA (15) + fiyat (20) + hacim (15) puanları kesin alınır
-    assert (signals["score"] >= 50).all()
+def test_no_buy_in_steady_downtrend():
+    out = compute(_ohlcv(np.linspace(100, 50, 200)))
+    assert not out["buy_signal"].any()
+    assert not out["pozisyonda"].any()
+    assert not out["s_sell_signal"].any()   # pozisyon yokken satış sinyali çıkmaz
 
 
-def test_no_signal_in_steady_downtrend():
-    result = compute(_ohlcv(np.linspace(100, 50, 200)))
-    assert not result["buy_signal"].any()
-    assert not result["supertrend"].iloc[-1]
+def test_buy_signal_requires_cross_and_score():
+    out = compute(_random_walk(1500, seed=5))
+    assert (out["buy_raw"] == (out["ema_cross"] & (out["score"] >= bluetsman.MIN_SCORE))).all()
+    assert (out["buy_signal"] <= out["buy_raw"]).all()   # gösterilen alım ham alımın alt kümesi
 
 
-def test_score_bounded_on_random_walk():
-    rng = np.random.default_rng(7)
-    close = 50 * np.exp(np.cumsum(rng.normal(0, 0.02, 400)))
-    volume = rng.uniform(5e5, 2e6, 400)
-    result = compute(_ohlcv(close, volume))
-    assert result["score"].between(0, 100).all()
-    assert result["buy_signal"].dtype == bool
+def _machine(n: int, buys=(), sells=(), scores=None, closes=None, atr=1.0) -> pd.DataFrame:
+    idx = pd.RangeIndex(n)
+    close = pd.Series(closes if closes is not None else [100.0] * n, index=idx, dtype=float)
+    buy = pd.Series([i in buys for i in range(n)], index=idx)
+    sell = pd.Series([i in sells for i in range(n)], index=idx)
+    score = pd.Series(scores if scores is not None else [0.0] * n, index=idx, dtype=float)
+    return _position_machine(close, buy, sell, score, pd.Series(atr, index=idx, dtype=float))
 
 
-def test_latest_status_counts_trading_days():
-    idx = pd.bdate_range("2026-01-01", periods=12)
-    signals = pd.DataFrame({c: False for c in bluetsman.CONDITIONS}, index=idx)
-    signals["score"] = 30.0
-    signals["buy_signal"] = False
-    signals.iloc[-3, signals.columns.get_loc("buy_signal")] = True
-    signals.iloc[-3, signals.columns.get_loc("score")] = 81.0
-    signals.iloc[-1, signals.columns.get_loc("rsi")] = True
-
-    status = latest_status(signals, lookback=10)
-
-    assert status["days_since"] == 2
-    assert status["signal_score"] == 81.0
-    assert status["signal_date"] == idx[-3]
-    assert status["met"] == 1
-    assert not status["signal_today"]
-    assert latest_status(signals, lookback=2)["days_since"] is None
+def test_position_machine_blocks_repeat_buys_and_partial_kar_al():
+    #                     0     1     2     3     4     5     6     7
+    scores =            [0.0, 0.0, 0.0, 60.0, 55.0, 0.0, 75.0, 0.0]
+    m = _machine(8, buys=(1, 2, 5, 7), sells=(3, 4, 6), scores=scores)
+    assert m["yeni_alim"].tolist() == [False, True, False, False, False, False, False, True]  # 2 ve 5: pozisyondayken
+    assert m["yeni_kar_al"].tolist() == [False, False, False, True, False, False, False, False]  # pozisyon başına bir kez
+    assert m["yeni_sat"].tolist() == [False] * 6 + [True, False]
+    assert m["pozisyonda"].tolist() == [False, True, True, True, True, True, False, True]
+    assert m["cikis_kar_zarar"].iloc[6] == pytest.approx(0.0)
 
 
-def test_signal_history_forward_return():
-    idx = pd.bdate_range("2026-01-01", periods=6)
-    df = pd.DataFrame({"Close": [10.0, 11.0, 12.0, 13.0, 14.0, 15.0]}, index=idx)
-    signals = pd.DataFrame(
-        {"buy_signal": [True, False, False, False, True, False], "score": [60.0, 0, 0, 0, 75.0, 0]},
-        index=idx,
-    )
-
-    history = signal_history(df, signals, horizon=2)
-
-    assert list(history.index) == [idx[4], idx[0]]  # en yeni üstte
-    assert history["forward_return"].iloc[1] == pytest.approx(20.0)  # 10 -> 12
-    assert np.isnan(history["forward_return"].iloc[0])  # 2 gün henüz geçmedi
+def test_position_machine_sells_only_in_position():
+    m = _machine(5, sells=(1, 3), scores=[0.0, 80.0, 0.0, 60.0, 0.0])
+    assert not m["yeni_sat"].any() and not m["yeni_kar_al"].any()
 
 
-def test_condition_points_add_up_to_score():
-    rng = np.random.default_rng(11)
-    close = 50 * np.exp(np.cumsum(rng.normal(0.001, 0.02, 300)))
-    result = compute(_ohlcv(close, rng.uniform(5e5, 2e6, 300)))
-    total = result[[f"p_{c}" for c in bluetsman.CONDITIONS]].sum(axis=1).clip(0, 100)
-    assert total.to_numpy() == pytest.approx(result["score"].to_numpy())
-    for c, maximum in bluetsman.MAX_POINTS.items():
-        assert result[f"p_{c}"].between(0, maximum).all()
-        assert (result.loc[~result[c], f"p_{c}"] == 0).all()  # koşul sağlanmıyorsa puan yok
+def test_stop_closes_position_below_entry_minus_two_atr():
+    closes = [100.0, 100.0, 99.0, 97.9, 97.0, 96.0]
+    m = _machine(6, buys=(1,), closes=closes, atr=1.0)       # stop = 100 − 2 × 1 = 98
+    assert m["stop_seviyesi"].iloc[2] == pytest.approx(98.0)
+    assert m["yeni_stop"].tolist() == [False, False, False, True, False, False]
+    assert m["cikis_kar_zarar"].iloc[3] == pytest.approx((97.9 / 100 - 1) * 100)
+    assert m["pozisyonda"].tolist() == [False, True, True, False, False, False]
+    assert np.isnan(m["alis_fiyati"].iloc[4])                 # pozisyon kapanınca sıfırlanır
 
 
-def test_adx_smoothing_can_differ_from_di_length():
-    rng = np.random.default_rng(5)
-    close = 50 * np.exp(np.cumsum(rng.normal(0, 0.02, 120)))
-    df = _ohlcv(close)
-    assert bluetsman.adx(df, 14, 14).equals(bluetsman.adx(df))
-    fast = bluetsman.adx(df, 14, 7)
-    # DI'lar 15. barda başlar (ta.tr ilk barda na); ADX(7) 7, ADX(14) 14 bar sonra oluşur
-    assert fast.first_valid_index() < bluetsman.adx(df).first_valid_index()
-    assert fast.notna().sum() - bluetsman.adx(df).notna().sum() == 7
+def test_exit_and_new_buy_on_same_bar():
+    m = _machine(4, buys=(0, 2), sells=(2,), scores=[0.0, 0.0, 80.0, 0.0], closes=[100.0, 101.0, 102.0, 103.0])
+    assert m["yeni_sat"].iloc[2] and m["yeni_alim"].iloc[2]  # önce çıkış, sonra yeni alış
+    assert m["alis_fiyati"].iloc[3] == 102.0
 
 
-def _pullback_df() -> pd.DataFrame:
-    """80 gün yavaş yükseliş (%0,3), 3 günlük geri çekilme (-%3) ve yeniden yükseliş."""
-    peak = 100 * 1.003 ** 79
-    close = np.concatenate([100 * 1.003 ** np.arange(80), peak * np.array([0.99, 0.98, 0.97]),
-                            peak * 0.97 * 1.003 ** np.arange(1, 15)])
-    return _ohlcv(close)
-
-
-def test_sell_signal_rules_follow_pine():
-    df = _pullback_df()
-    result = bluetsman.compute_sell(df)
-    diff = ema(df["Close"], 5) - ema(df["Close"], 13)
-    assert result["ema_cross"].equals((diff < 0) & (diff.shift(1) >= 0))
-    assert result["trend_up"].equals(bluetsman.supertrend(df, 10, 2.5)[1])
-    assert result["sell_signal"].equals(result["trend_up"] & result["ema_cross"])
-    assert result["sell_signal"].sum() >= 1  # geri çekilmede EMA 5, EMA 13'ün altına iner
-
-    points = result[[f"p_{c}" for c in bluetsman.SELL_POINTS]].sum(axis=1)
-    signal = result["sell_signal"]
-    assert (result.loc[signal, "sell_score"] == points[signal]).all()
-    assert (result.loc[~signal, "sell_score"] == 0).all()  # Pine: skor yalnızca sinyal barında
-    assert result["sell_score"].max() <= 76
-    assert result["kar_al"].equals(signal & result["sell_score"].between(40, 60))
-    assert result["sat"].equals(signal & result["sell_score"].between(61, 100))
-    assert not (result["kar_al"] & result["sat"]).any()
-
-
-def test_sell_points_on_signal_bar():
-    df = _pullback_df()
-    result = bluetsman.compute_sell(df)
-    bar = result[result["sell_signal"]].iloc[0]
-    # Sabit hacimde hacim koşulu sağlanmaz; iki gün düşüşte 2 barlık momentum negatiftir.
-    assert not bar["volume"] and bar["p_volume"] == 0
-    assert not bar["momentum"]
-    assert bar["p_ema_cross"] == 10 and bar["p_trend_up"] == 10
-    expected = 10 + 10 + (10 if bar["rsi"] else 0) + (6 if bar["macd"] else 0) + (15 if bar["adx"] else 0)
-    assert bar["sell_score"] == expected
-    # Bu senaryoda RSI > 50 ve ADX > 20, MACD histogramı negatif: 10 + 15 + 10 + 10 = 45 -> KAR AL
-    assert bar["sell_score"] == 45 and bar["kar_al"] and not bar["sat"]
-
-
-def test_no_sell_signal_in_downtrend():
-    result = bluetsman.compute_sell(_ohlcv(np.linspace(100, 50, 200)))
-    assert not result["sell_signal"].any()  # Supertrend aşağıyken satış sinyali verilmez
-
-
-def test_sell_volume_average_uses_only_signal_bars():
-    # Pine'da ta.sma(volume, 20) `if` bloğunda: yalnızca sinyal barlarının hacmi ortalanır
-    n = 60
-    volume = pd.Series(np.arange(1, n + 1, dtype=float), index=pd.bdate_range("2026-01-01", periods=n))
-    signal = pd.Series(False, index=volume.index)
-    signal.iloc[::2] = True  # 0, 2, 4, ... -> 30 sinyal barı
-    ort = bluetsman.signal_bar_volume(volume, signal)
-    sinyal_hacmi = volume[signal]
-    assert ort[signal].iloc[:19].isna().all()  # ilk 19 sinyalde na (koşul false)
-    assert ort[signal].iloc[19] == pytest.approx(sinyal_hacmi.iloc[:20].mean())
-    assert ort[signal].iloc[-1] == pytest.approx(sinyal_hacmi.iloc[-20:].mean())
-    # Sinyal olmayan barda: önceki 19 sinyal barı + o barın hacmi
-    i = n - 1  # son bar (59) sinyal değil
-    assert not signal.iloc[i]
-    assert ort.iloc[i] == pytest.approx((sinyal_hacmi.iloc[-19:].sum() + volume.iloc[i]) / 20)
+def test_compute_position_columns_consistent():
+    out = compute(_random_walk(1500, seed=5))
+    acik = out["pozisyonda"]
+    assert out.loc[acik, "alis_fiyati"].notna().all() and out.loc[~acik, "alis_fiyati"].isna().all()
+    assert (out.loc[acik, "stop_seviyesi"] < out.loc[acik, "alis_fiyati"]).all()
+    # Satış sinyalleri yalnızca bir önceki barda pozisyon açıkken çıkar
+    onceki = acik.shift(1, fill_value=False)
+    assert (out["s_sell_signal"] <= onceki).all()

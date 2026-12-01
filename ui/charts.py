@@ -37,6 +37,7 @@ from ui_text import (
     CHART_SERIES_SMA200,
     CHART_SERIES_SMA50,
     CHART_SAT,
+    CHART_STOP,
 )
 
 DETAIL_HEIGHT = {MOBILE: 620, TABLET: 700, DESKTOP: 760}
@@ -175,14 +176,15 @@ def build_detail_figure(df: pd.DataFrame, overlays: dict, rsi_series: pd.Series,
                         macd_df: pd.DataFrame, currency_label: str, device: str,
                         signal_scores: pd.Series | None = None,
                         kar_al_scores: pd.Series | None = None,
-                        sat_scores: pd.Series | None = None) -> go.Figure:
+                        sat_scores: pd.Series | None = None,
+                        stop_scores: pd.Series | None = None) -> go.Figure:
     """Mum + hacim + RSI + MACD. `df` ve seriler, gösterilecek pencereye zaten kırpılmış olmalı.
 
     overlays: {"sma50": Series|None, "sma200": ..., "ema20": ..., "bl_fast": ..., "bl_slow": ...,
     "bl_sell": ..., "bollinger": DataFrame|None}
     İşaretler Pine göstergelerindeki gibidir (skor = indeks tarihindeki sinyal skoru):
-    signal_scores: Alım 1.2, mumun altında mavi yukarı üçgen; kar_al_scores: Satım 1.2 KAR AL,
-    mumun üstünde mavi yukarı üçgen; sat_scores: Satım 1.2 SAT, mumun üstünde kırmızı aşağı üçgen.
+    signal_scores: alım, mumun altında mavi yukarı üçgen; kar_al_scores: KAR AL, mumun üstünde turuncu
+    aşağı üçgen; sat_scores: SAT, kırmızı aşağı üçgen; stop_scores: STOP, mor aşağı üçgen (Bluetsman v2).
     """
     fig = make_subplots(
         rows=4, cols=1, shared_xaxes=True,
@@ -225,8 +227,9 @@ def build_detail_figure(df: pd.DataFrame, overlays: dict, rsi_series: pd.Series,
     marker_size = 11 if device == MOBILE else 13
     markers = (
         (signal_scores, CHART_BL_SIGNAL, "triangle-up", OVERLAY_COLORS["bl_signal"], df["Low"], -1),
-        (kar_al_scores, CHART_KAR_AL, "triangle-up", OVERLAY_COLORS["bl_signal"], df["High"], 1),
+        (kar_al_scores, CHART_KAR_AL, "triangle-down", t.WARN, df["High"], 1),
         (sat_scores, CHART_SAT, "triangle-down", t.DOWN, df["High"], 1),
+        (stop_scores, CHART_STOP, "triangle-down", t.STOP, df["High"], 1),
     )
     for scores, name, symbol, color, base, side in markers:
         if scores is None or not len(scores):

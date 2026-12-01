@@ -28,6 +28,7 @@ UP = "#16C784"
 DOWN = "#EA3943"
 DOWN_TEXT = "#F0616A"
 WARN = "#F0B429"
+STOP = "#B48CFF"   # Bluetsman STOP sinyali (Pine'daki mor)
 
 # Tek vurgu rengi
 ACCENT = "#2F6FEB"

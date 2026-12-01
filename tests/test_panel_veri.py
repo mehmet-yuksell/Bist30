@@ -111,7 +111,7 @@ def test_analysis_combines_buy_and_sell_on_both_horizons():
     orta = pv.analiz(df, pv.ORTA)
     assert len(kisa) == 400 and len(orta) == 80
     assert kisa["score"].equals(bluetsman.compute(pv.girdi(df))["score"])
-    assert kisa["s_sell_score"].equals(bluetsman.compute_sell(pv.girdi(df))["sell_score"])
+    assert kisa["s_sell_score"].equals(bluetsman.compute(pv.girdi(df))["s_sell_score"])
     assert orta["score"].equals(bluetsman.compute(pv.haftalik(pv.girdi(df)))["score"])
     assert pv.analiz(_random_walk(50), pv.KISA) is None  # 60 günden az
     assert pv.analiz(_random_walk(150), pv.ORTA) is None  # 40 haftadan az
@@ -121,14 +121,18 @@ def test_analysis_combines_buy_and_sell_on_both_horizons():
 # Sinyal listeleri
 # ---------------------------------------------------------------------------
 
-def _sonuc(buy: list[int] = (), kar_al: list[int] = (), sat: list[int] = (), n: int = 12) -> pd.DataFrame:
+def _sonuc(buy: list[int] = (), kar_al: list[int] = (), sat: list[int] = (), stop: list[int] = (),
+           n: int = 12, pozisyonda: bool = False) -> pd.DataFrame:
+    """pozisyonda: son bardaki pozisyon durumu (acik_alim yalnızca buna bakar)."""
     idx = pd.bdate_range("2026-11-02", periods=n)
     df = pd.DataFrame({"Close": np.linspace(100, 111, n), "score": 50.0, "buy_signal": False,
-                       "s_kar_al": False, "s_sat": False, "s_sell_score": 0.0}, index=idx)
+                       "s_kar_al": False, "s_sat": False, "s_stop": False, "s_sell_score": 0.0,
+                       "pozisyonda": False, "kar_zarar": np.nan, "cikis_kar_zarar": np.nan}, index=idx)
+    df.iloc[-1, df.columns.get_loc("pozisyonda")] = pozisyonda
     for i in buy:
         df.iloc[i, df.columns.get_loc("buy_signal")] = True
         df.iloc[i, df.columns.get_loc("score")] = 80.0
-    for col, positions, score in (("s_kar_al", kar_al, 45.0), ("s_sat", sat, 66.0)):
+    for col, positions, score in (("s_kar_al", kar_al, 55.0), ("s_sat", sat, 75.0), ("s_stop", stop, 20.0)):
         for i in positions:
             df.iloc[i, df.columns.get_loc(col)] = True
             df.iloc[i, df.columns.get_loc("s_sell_score")] = score
@@ -144,44 +148,68 @@ def test_buy_signals_window_and_order():
 
 
 def test_sell_signals_types_and_priority():
-    s = _sonuc(kar_al=[7, 10], sat=[10])
+    s = _sonuc(kar_al=[7, 10], sat=[10], stop=[5, 7])
     sinyaller = pv.satis_sinyalleri(s, 10)
-    assert [(x["once"], x["ad"]) for x in sinyaller] == [(1, "SAT"), (4, "KAR AL")]
-    assert pv.son_satis(s, 10)["skor"] == 66.0
+    # Aynı barda birden fazla tür varsa öncelik: STOP > SAT > KAR AL
+    assert [(x["once"], x["ad"]) for x in sinyaller] == [(1, "SAT"), (4, "STOP"), (6, "STOP")]
+    assert pv.son_satis(s, 10)["skor"] == 75.0
     assert pv.son_satis(s, 1) is None
 
 
-def test_open_buy_requires_no_later_sell():
-    assert pv.acik_alim(_sonuc(buy=[8]), 6)["once"] == 3
-    assert pv.acik_alim(_sonuc(buy=[8], kar_al=[10]), 6) is None  # alımdan sonra KAR AL geldi
-    assert pv.acik_alim(_sonuc(buy=[8], sat=[7]), 6)["once"] == 3  # satış alımdan önceydi
-    assert pv.acik_alim(_sonuc(buy=[2]), 6) is None  # pencere dışında
+def test_sell_signal_carries_profit_loss():
+    s = _sonuc(stop=[9], kar_al=[6])
+    s.iloc[9, s.columns.get_loc("cikis_kar_zarar")] = -4.5   # pozisyonu kapatan sinyal: çıkış K/Z
+    s.iloc[6, s.columns.get_loc("kar_zarar")] = 3.0          # KAR AL (kısmi): o anki K/Z
+    sinyaller = pv.satis_sinyalleri(s, 10)
+    assert [(x["ad"], x["kz"]) for x in sinyaller] == [("STOP", -4.5), ("KAR AL", 3.0)]
 
 
-def _aday_sonuc(skorlar: list[float], kosul_tamam: bool = True, n: int = 15, eksik: str = "rsi") -> pd.DataFrame:
+def test_open_buy_follows_position_state():
+    assert pv.acik_alim(_sonuc(buy=[8], pozisyonda=True), 6)["once"] == 3
+    assert pv.acik_alim(_sonuc(buy=[8], sat=[10], pozisyonda=False), 6) is None  # SAT pozisyonu kapattı
+    # KAR AL "kısmi sat": pozisyon açık kalır, alım hâlâ açık sayılır
+    assert pv.acik_alim(_sonuc(buy=[8], kar_al=[10], pozisyonda=True), 6)["once"] == 3
+    assert pv.acik_alim(_sonuc(buy=[2], pozisyonda=True), 6) is None  # alım pencere dışında
+
+
+A_H, A_Y = 2 / (bluetsman.EMA_FAST + 1), 2 / (bluetsman.EMA_SLOW + 1)
+
+
+def _aday_sonuc(skorlar: list[float], uzaklik: float = 0.02, n: int = 15, pozisyonda: bool = False) -> pd.DataFrame:
+    """EMA'lar, kesişim için gereken kapanış kapanıştan `uzaklik` kadar yukarıda olacak şekilde kurulur."""
     idx = pd.bdate_range("2026-11-02", periods=n)
-    df = pd.DataFrame({c: kosul_tamam for c in bluetsman.CONDITIONS}, index=idx)
-    df["ema_cross"] = False  # kesişim gerekmez
-    if not kosul_tamam:
-        df[[c for c in bluetsman.CONDITIONS if c != eksik]] = True
-    df["score"] = (list(skorlar) + [50.0] * n)[:n]
-    df["Open"] = np.linspace(100, 114, n)
+    df = pd.DataFrame({"Open": np.linspace(100, 114, n)}, index=idx)
     df["Close"] = df["Open"] + 0.5
+    df["ema_slow"] = df["Close"]
+    hedef = df["Close"] * (1 + uzaklik)   # kesisim_fiyati bu olsun
+    df["ema_fast"] = ((1 - A_Y) * df["ema_slow"] - hedef * (A_H - A_Y)) / (1 - A_H)
+    df["score"] = (list(skorlar) + [50.0] * n)[:n]
+    df["pozisyonda"] = pozisyonda
     return df
 
 
-def test_candidate_needs_seven_conditions_and_score():
-    s = _aday_sonuc([80.0, 69.0, 70.0])
-    assert pv.aday_mi(s).tolist()[:3] == [True, False, True]
-    assert not pv.aday_mi(_aday_sonuc([90.0], kosul_tamam=False)).iloc[0]  # RSI koşulu eksik
+def test_candidate_distance_helper_matches_cross_price():
+    s = _aday_sonuc([80.0], uzaklik=0.025)
+    assert pv.kesisim_uzakligi(s).iloc[0] == pytest.approx(0.025)
+    satir = s.iloc[0]
+    assert pv.kesisim_fiyati(satir["ema_fast"], satir["ema_slow"]) == pytest.approx(satir["Close"] * 1.025)
+    ust = s.copy()
+    ust["ema_fast"] = ust["ema_slow"] + 1   # EMA 13 zaten üstte: uzaklık tanımsız
+    assert pv.kesisim_uzakligi(ust).isna().all()
+
+
+def test_candidate_needs_closeness_score_and_free_position():
+    assert pv.aday_mi(_aday_sonuc([80.0, 69.0, 70.0])).tolist()[:3] == [True, False, True]
+    assert not pv.aday_mi(_aday_sonuc([90.0], uzaklik=0.04)).iloc[0]      # kesişime %3'ten uzak
+    assert not pv.aday_mi(_aday_sonuc([90.0], pozisyonda=True)).iloc[0]   # pozisyon zaten açık
 
 
 def test_todays_candidates_sorted_by_score():
-    son = {"A": _aday_sonuc([0] * 14 + [75.0]), "B": _aday_sonuc([0] * 14 + [88.0]),
-           "C": _aday_sonuc([0] * 14 + [95.0], kosul_tamam=False)}
+    son = {"A": _aday_sonuc([0] * 14 + [75.0]), "B": _aday_sonuc([0] * 14 + [88.0], uzaklik=0.01),
+           "C": _aday_sonuc([0] * 14 + [95.0], pozisyonda=True)}
     adaylar = pv.gunun_adaylari(son)
     assert [a["kod"] for a in adaylar] == ["B", "A"]
-    assert adaylar[0]["kosul"] == 7 and adaylar[0]["skor"] == 88.0 and adaylar[0]["once"] == 0
+    assert adaylar[0]["uzaklik"] == pytest.approx(0.01) and adaylar[0]["skor"] == 88.0 and adaylar[0]["once"] == 0
 
 
 def test_candidates_fall_back_to_recent_days():
@@ -194,39 +222,34 @@ def test_candidates_fall_back_to_recent_days():
     assert pv.gunun_adaylari({"A": _aday_sonuc([0] * 11 + [82.0, 0, 0, 0])}) == []
 
 
-def test_near_candidates_prefer_uptrend_then_conditions_then_score():
-    def son(kosullar: set[str], skor: float, trend: bool = True) -> pd.DataFrame:
-        df = _aday_sonuc([skor] * 15, kosul_tamam=False)
-        for c in bluetsman.CONDITIONS:
-            df[c] = c in kosullar
-        for c in ("price_above", "supertrend"):
-            df[c] = trend
-        df["ema_fast"], df["ema_slow"] = (2.0, 1.0) if trend else (1.0, 2.0)
-        return df
-
-    trend = {"price_above", "supertrend"}
+def test_near_candidates_free_and_close_then_score():
     adaylar = pv.yakin_adaylar({
-        "A": son(trend | {"rsi"}, 40.0),
-        "B": son(trend | {"rsi", "macd"}, 30.0),     # daha çok koşul, daha düşük skor -> önce
-        "C": son(trend | {"rsi", "macd"}, 35.0),
-        "D": son({"rsi", "macd", "adx", "volume"}, 90.0, trend=False),  # trendi aşağı: dışarıda
+        "A": _aday_sonuc([40.0] * 15, uzaklik=0.045),
+        "B": _aday_sonuc([60.0] * 15, uzaklik=0.01),
+        "C": _aday_sonuc([90.0] * 15, uzaklik=0.08),                    # kesişime %5'ten uzak: dışarıda
+        "D": _aday_sonuc([95.0] * 15, uzaklik=0.01, pozisyonda=True),   # pozisyon açık: dışarıda
     })
-    assert [a["kod"] for a in adaylar] == ["C", "B", "A"]
-    assert adaylar[0]["yakin"] and adaylar[0]["kosul"] == 4 and adaylar[0]["once"] == 0
-    # Trendi yukarı hisse yoksa yine de en az bir aday döner
-    assert pv.yakin_adaylar({"D": son({"rsi"}, 90.0, trend=False)})[0]["kod"] == "D"
+    assert [a["kod"] for a in adaylar] == ["B", "A"]
+    assert adaylar[0]["yakin"] and adaylar[0]["once"] == 0 and adaylar[0]["uzaklik"] == pytest.approx(0.01)
+    # Kesişime yakın hisse yoksa pozisyonu boş tüm hisseler skora göre
+    uzak = pv.yakin_adaylar({"C": _aday_sonuc([90.0] * 15, uzaklik=0.08), "E": _aday_sonuc([70.0] * 15, uzaklik=0.2)})
+    assert [a["kod"] for a in uzak] == ["C", "E"]
+    # Hepsinin pozisyonu açıksa aday yok
+    assert pv.yakin_adaylar({"D": _aday_sonuc([95.0] * 15, pozisyonda=True)}) == []
 
 
 def test_candidate_history_picks_top_score_and_measures_forward_return():
     a = _aday_sonuc([80.0, 0.0, 0.0])
     b = _aday_sonuc([90.0, 0.0, 75.0])
     b["Close"] = b["Open"] - 1.0  # B'nin her kapanışı açılışın altında
+    b["ema_slow"] = b["Close"]
+    b["ema_fast"] = ((1 - A_Y) * b["ema_slow"] - b["Close"] * 1.02 * (A_H - A_Y)) / (1 - A_H)
     g = pv.aday_gecmisi({"A": a, "B": b}, horizon=2)
     # 0. gün: B (90) seçilir -> 1. gün açılış 101, 2. gün kapanış 101 -> %0 (artı sayılmaz)
     # 2. gün: B (75) seçilir -> 3. gün açılış 103, 4. gün kapanış 103 -> %0
     assert g["secim"] == 2 and g["arti_pct"] == 0.0
     assert g["ortalama"] == pytest.approx(0.0)
-    assert pv.aday_gecmisi({"A": _aday_sonuc([], kosul_tamam=False)})["secim"] == 0
+    assert pv.aday_gecmisi({"A": _aday_sonuc([], pozisyonda=True)})["secim"] == 0
 
 
 def test_cross_price_makes_emas_equal():
@@ -263,10 +286,11 @@ def test_trigger_found_the_bar_before_a_real_signal():
     assert tetik["skor"] > 0 and tetik["hacim_kat"] > 1
     # Kesişim zaten olmuşsa (sinyal günü) yeni tetik yok
     assert pv.sinyal_tetigi(_sonuc_of(bars.iloc[: k + 1])) is None
-    # Eksik koşul listesi: kesişimden sonra hesaplanmaz; hesaplanırsa yalnızca gerçek koşul adları içerir
+    # Zayıf bileşen listesi: kesişimden sonra (pozisyon açık) hesaplanmaz; hesaplanırsa yalnızca gerçek
+    # bileşen adları ve 50'nin altında bir skor içerir
     assert pv.eksik_kosullar(_sonuc_of(bars.iloc[: k + 1])) is None
     eksik = pv.eksik_kosullar(_sonuc_of(bars.iloc[:k]))
-    assert eksik is None or (eksik["eksik"] and set(eksik["eksik"]) <= set(bluetsman.CONDITIONS))
+    assert eksik is None or (set(eksik["eksik"]) <= set(bluetsman.COMPONENTS) and eksik["skor"] < bluetsman.MIN_SCORE)
     # Sürekli düşüşte (EMA 13 çok aşağıda) kesişim %5'ten uzak: ne tetik ne eksik listesi
     dusus = bars.iloc[:110]
     assert pv.sinyal_tetigi(_sonuc_of(dusus)) is None and pv.eksik_kosullar(_sonuc_of(dusus)) is None
@@ -279,11 +303,11 @@ def test_trigger_found_the_bar_before_a_real_signal():
 
 
 def test_signal_history_marks_kinds_and_forward_return():
-    s = _sonuc(buy=[0], kar_al=[3], sat=[9])
+    s = _sonuc(buy=[0], kar_al=[3], stop=[6], sat=[9])
     gecmis = pv.sinyal_gecmisi(s, horizon=2)
-    assert list(gecmis["tur"]) == ["sat", "kar_al", "alim"]  # en yeni üstte
-    assert list(gecmis["score"]) == [66.0, 45.0, 80.0]
-    assert gecmis["forward_return"].iloc[2] == pytest.approx((102 / 100 - 1) * 100)
+    assert list(gecmis["tur"]) == ["sat", "stop", "kar_al", "alim"]  # en yeni üstte
+    assert list(gecmis["score"]) == [75.0, 20.0, 55.0, 80.0]
+    assert gecmis["forward_return"].iloc[3] == pytest.approx((102 / 100 - 1) * 100)
     assert gecmis["forward_return"].iloc[0] == pytest.approx((111 / 109 - 1) * 100)
 
 

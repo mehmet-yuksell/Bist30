@@ -2,13 +2,14 @@
 
 **[▶ Canlı demo](https://bist30-opsputfhf9b9i6kkjnyefc.streamlit.app/)** · [![tests](https://github.com/mehmet-yuksell/Bist30/actions/workflows/ci.yml/badge.svg)](https://github.com/mehmet-yuksell/Bist30/actions/workflows/ci.yml)
 
-A Turkish Streamlit dashboard for BIST 100 stocks. Buy and sell signals come only from two
-TradingView Pine Script indicators, **Bluetsman Alım 1.2** and **Bluetsman Satım 1.2**, ported line by line
-to Python, on daily and weekly bars.
+A Turkish Streamlit dashboard for BIST 100 stocks. Buy, sell and stop signals come only from two
+TradingView Pine Script indicators, **Bluetsman v2** (Bluetsman-Alım and Bluetsman-Sat, sources in `pine/`),
+ported to Python, on daily and weekly bars.
 
 Borsa İstanbul'daki BIST 100 hisseleri için Streamlit ile yazılmış Türkçe bir teknik analiz paneli.
-Alım ve satış sinyalleri yalnızca iki TradingView Pine göstergesinden gelir: **Bluetsman Alım 1.2** ve
-**Bluetsman Satım 1.2**. İkisi de Python'a satır satır aktarıldı ve günlük ve haftalık mumlarla hesaplanır.
+Alım, satış ve STOP sinyalleri yalnızca iki TradingView Pine göstergesinden gelir: **Bluetsman v2**
+(Bluetsman-Alım ve Bluetsman-Sat; kaynak kodları `pine/` klasöründe). İkisi de Python'a aktarıldı ve
+günlük ve haftalık mumlarla hesaplanır.
 Panelde ayrıca takip listesi, hisse detayı, teknik özet ve karşılaştırma bulunur.
 
 > Yatırım tavsiyesi değildir. Eğitim amaçlı bir projedir; veriler Yahoo Finance'ten gecikmeli gelir.
@@ -26,9 +27,9 @@ Panelde ayrıca takip listesi, hisse detayı, teknik özet ve karşılaştırma 
 ### ⭐ Takip Listem
 - Hisse ekleme: listeden seçerek ya da kod yazarak (BIST 100 dışı dahil; Yahoo'da verisi yoksa uyarı)
 - İsteğe bağlı alış fiyatı, adet ve not; alış fiyatı girilen hisse "elimde var" sayılır (kâr/zarar % ve TL)
-- Her hisse için iki vadede (günlük, haftalık) Alım 1.2 skoru ve son alım/satış sinyali
-- **Karar özeti** (son 5 mum): elindeki hissede SAT → satışı değerlendir, KAR AL → kâr almayı düşün;
-  elinde olmayan hissede ardından satış sinyali gelmemiş alım sinyali → alımı değerlendir; EMA 13 ile
+- Her hisse için iki vadede (günlük, haftalık) Bluetsman v2 alım skoru ve son alım/satış sinyali
+- **Karar özeti** (son 5 mum): elindeki hissede SAT ya da STOP → satışı değerlendir, KAR AL → kâr almayı
+  düşün; elinde olmayan hissede pozisyonu hâlâ açık alım sinyali → alımı değerlendir; EMA 13 ile
   EMA 34 kesişmeye yakın ve alım skoru yükseliyorsa → takipte kal
 - Liste tarayıcının localStorage'ında saklanır (`ui/takip_deposu.py`, Streamlit'in yerleşik bileşen API'si;
   ek paket yok); JSON indir/yükle ile yedeklenir. Fiyatlar BIST 100 taramasıyla aynı toplu indirmeden gelir
@@ -61,38 +62,36 @@ Hisse Detay sekmesinin içinde, üç basit teknik sinyalin **geçmiş performans
   bu haftanın mumu cuma kapanışına kadar kesinleşmez (ön sinyal)
 
 ### 🔍 BIST 100 Tarama (açılış sekmesi)
-- **Yarın Sinyal Verebilir** (günlük vade, seans sürerken "Bugün Kapanışta Sinyal Verebilir"): Alım 1.2
+- **Yarın Sinyal Verebilir** (günlük vade, seans sürerken "Bugün Kapanışta Sinyal Verebilir"): alım
   sinyaline bir mum kalan hisseler. EMA 13'ün EMA 34'ü yukarı kesmesi için gereken kapanış önceki mumdan
-  hesaplanır; o fiyattan başlayarak %5'e kadar yukarı denenir ve sonraki mum o kapanış ve ortalamanın üstünde
-  hacimle gelseydi sekiz koşulun hepsinin sağlanıp sağlanmadığı göstergenin kendisiyle hesaplanır. Kartta gereken
-  kapanış, şu anki fiyattan uzaklık, gereken hacim (20 günlük ortalamanın katı) ve beklenen skor yazar. Kesişime
-  yakın ama tek koşulu tutmayan hisseler (ör. ADX > 20) eksik koşuluyla ayrıca listelenir. Ölçüm (son 500 işlem
-  günü): gerçek sinyallerin %92'si bir akşam önce listedeydi; listedekilerin %19'u ertesi gün sinyal verdi;
-  gereken fiyattan alım emri 10 gün sonra BIST 100 ortalamasından iyi sonuç vermedi. Aynı bilgi Hisse Detay'daki
-  Alım 1.2 kartında ve Takip Listem'in karar özetinde ("🔔 Sinyale 1 mum") de görünür.
+  hesaplanır; o fiyattan başlayarak %5'e kadar yukarı denenir ve sonraki mum o kapanış ve ortalamanın 1,05
+  katı hacimle gelseydi alım skorunun 50'yi aşıp aşmadığı göstergenin kendisiyle hesaplanır. Pozisyonu açık
+  hisseler dahil değildir (pozisyon açıkken yeni alım sinyali çıkmaz). Kartta gereken kapanış, şu anki
+  fiyattan uzaklık, gereken hacim (20 günlük ortalamanın katı) ve beklenen skor yazar. Kesişime yakın ama o
+  fiyatta skoru 50'nin en fazla 10 puan altında kalan hisseler, puanı zayıf kalan bileşenleriyle ayrıca
+  listelenir. Aynı bilgi Hisse Detay'daki alım kartında ve Takip Listem'in karar özetinde ("🔔 Sinyale 1 mum")
+  de görünür.
 - **2 Gün Sonra Sinyal Verebilir** (seans sürerken "Yarın Kapanışta Sinyal Verebilir"): sinyale iki mum
   kalan hisselerin izleme listesi. İki gün art arda aynı oranda (en fazla %4) yükselişte 1. gün kesişim
-  olmadan 2. gün sekiz koşulun sağlanıp sağlanmadığı göstergenin kendisiyle hesaplanır; 2. günün gereken
-  kapanışı ve günlük yükseliş oranı yazar. Ölçüm (son 500 işlem günü): gerçek sinyallerin %79'u iki akşam önce
-  listedeydi, listedekilerin %7'si iki gün sonra sinyal verdi; iki listeyle birlikte boş gün oranı %49'dan
-  %22'ye iniyor. Alım yeri değildir: hisse ertesi akşam koşullar sürüyorsa kesin fiyatla "Yarın Sinyal
-  Verebilir" listesine geçer. Hisse Detay'da ve Takip Listem'de ("⏳ Sinyale 2 mum") de görünür.
+  olmadan 2. gün alım sinyalinin oluşup oluşmadığı göstergenin kendisiyle hesaplanır; 2. günün gereken
+  kapanışı ve günlük yükseliş oranı yazar. Alım yeri değildir: hisse ertesi akşam durum sürüyorsa kesin
+  fiyatla "Yarın Sinyal Verebilir" listesine geçer. Hisse Detay'da ve Takip Listem'de ("⏳ Sinyale 2 mum")
+  de görünür.
 - Tarama ve Takip Listem tablolarında bir hücreye tıklayınca hisse Hisse Detay'da açılır; telefon listesi ve
   kartlardaki hisse kodları da Hisse Detay'a götüren bağlantıdır.
-- **Günün Adayı** (günlük vade): Alım 1.2'nin kesişim dışındaki yedi koşulunu sağlayan ve skoru 70 ya da
-  üstü olan hisselerden en yüksek skorlusu; diğer adaylar altında listelenir. Tam alım sinyali BIST 100'de
-  ortalama 5-6 işlem gününde bir çıktığı için eklendi. Bugün aday yoksa son 3 işlem gününün adayı, o günden
-  bu yana değişimle gösterilir; o günlerde de yoksa trendi yukarı olan (fiyat > EMA 34, EMA 13 > EMA 34,
-  Supertrend yukarı) hisselerden koşulların en çoğunu sağlayan "Yakın aday" olarak, kaç koşulun sağlandığıyla
-  gösterilir. Böylece her gün en az bir aday vardır. Kartın altında kuralın son 2 yıldaki gerçek sonucu her gün yeniden hesaplanır
-  (ertesi gün açılıştan 10 işlem günü sonraki kapanış). 2021-2026 ölçümünde bu seçim BIST 100 ortalamasından
-  iyi gitmedi; yüksek olasılıklı bir fırsat olarak sunulmaz.
-- **Bugünün Alım Sinyalleri:** son mumda Alım 1.2 sinyali veren hisseler, skora göre kartlar halinde
+- **Günün Adayı** (günlük vade): pozisyonu boş, EMA 13'ün EMA 34'ü kesmesi için gereken kapanış en fazla
+  %3 yukarıda olan ve alım skoru 70 ya da üstü hisselerden en yüksek skorlusu ("sinyale en yakın güçlü
+  hisse"); diğer adaylar altında, kesişime uzaklıklarıyla listelenir. Alım sinyali seyrek çıktığı için
+  eklendi. Bugün aday yoksa son 3 işlem gününün adayı, o günden bu yana değişimle gösterilir; o günlerde de
+  yoksa pozisyonu boş ve kesişime en fazla %5 uzak hisselerden skoru en yüksek olan "Yakın aday" olarak
+  gösterilir. Kartın altında kuralın son 2 yıldaki gerçek sonucu her gün yeniden hesaplanır (ertesi gün
+  açılıştan 10 işlem günü sonraki kapanış); yüksek olasılıklı bir fırsat olarak sunulmaz.
+- **Bugünün Alım Sinyalleri:** son mumda alım sinyali veren hisseler, skora göre kartlar halinde
   (skor, fiyat, günlük değişim, RSI, hacim katı, ADX)
-- **Bugünün Satış Sinyalleri:** son mumda Satım 1.2'nin SAT (kırmızı) ya da KAR AL (mavi) sinyali veren
+- **Bugünün Satış Sinyalleri:** son mumda STOP (mor), SAT (kırmızı) ya da KAR AL (turuncu) sinyali veren
   hisseler ve altında son 5 mumun satış sinyalleri
-- **Kısa Vade Fırsatları:** son 5 mumda alım sinyali gelen ve o günden bu yana satış sinyali gelmeyen
-  hisseler, sinyal fiyatı ve sinyalden bu yana değişimle
+- **Kısa Vade Fırsatları:** son 5 mumda alım sinyali gelen ve pozisyonu hâlâ açık (SAT ya da STOP
+  gelmemiş) hisseler, sinyal fiyatı ve sinyalden bu yana değişimle
 - Tabloda iki vade için ayrı skor, son alım ve son satış sütunları; "Son 10 günde sinyal verenler"
   filtresi ve hisse/şirket adıyla arama
 - Üstte son veri tarihi, son güncelleme saati ve piyasa durumu (Açık / Kapalı) ile "Şimdi yenile"
@@ -101,28 +100,32 @@ Hisse Detay sekmesinin içinde, üç basit teknik sinyalin **geçmiş performans
 - Liste Borsa İstanbul'un resmî endeks bileşen dosyasından alınır (`config.py`, kaynak ve tarihle)
 - Görünüm cihaza göre seçilir: masaüstünde sıralanabilir tablo, telefonda kompakt liste
 
-### 🔷 Bluetsman Alım 1.2 ve Satım 1.2 (`bluetsman.py`)
-İki TradingView Pine Script v5 göstergesinin birebir Python karşılığı. `ta.rma`, `ta.atr`, `ta.tr`,
-`ta.crossover/crossunder` ve göstergelerin standart dışı Supertrend'i Pine'daki gibi hesaplanır; `na`
-karşılaştırmaları Pine'daki gibi yanlış döner.
-- **Alım 1.2:** sinyal için sekiz koşulun hepsi aynı mumda sağlanmalı: EMA 13'ün EMA 34'ü yukarı
-  kesmesi, hacim > 20 mumluk ortalama × 1,05, RSI(14) > 50, momentum > 0, MACD histogramı > 0, fiyat >
-  EMA 34, Supertrend (ATR 10, çarpan 3) yukarı, ADX(14) > 20. Skor (0-100) her mumda koşul puanlarından
-  toplanır (70+ yeşil, 40-69 turuncu, altı kırmızı; Pine'daki renkler).
-- **Satım 1.2:** Supertrend (ATR 10, çarpan 2,5) yukarıyken EMA 5'in EMA 13'ü aşağı kestiği mumda satış
-  sinyali oluşur. Skor: RSI > 50 (10), hacim (10), 2 mumluk momentum > 0 (15), MACD histogramı > 0 (6),
-  ADX(7) > 20 (15), kesişim (10), Supertrend (10); en fazla 76. **SAT:** skor 61 ve üstü, **KAR AL:**
-  40-60. Pine kodunda hacim ortalaması (`ta.sma(volume, 20)`) `if` bloğunun içinde çağrıldığı için
-  yalnızca sinyal mumlarında hesaplanır: hacim, son 20 *satış sinyali mumunun* ortalamasıyla
-  karşılaştırılır (`bluetsman.signal_bar_volume`). Bu ortalama yıllara yayıldığı için hesaplar 2000'den
-  bu yana günlük veriyle yapılır (günde bir kez indirilir, `feed.histories`).
-- Hisse Detay'da grafik işaretleri Pine'daki gibidir: alım mumun altında mavi ▲, KAR AL mumun üstünde
-  mavi ▲, SAT mumun üstünde kırmızı ▼. Altında Alım 1.2'nin sekiz koşulu (✓/✗ ve puan), Satım 1.2'nin
-  bugünkü koşulları ve seçili aralıktaki geçmiş sinyaller (10 mum sonraki değişimle) yer alır.
+### 🔷 Bluetsman v2 (`bluetsman.py`)
+`pine/bluetsman-alim-v2.pine` ve `pine/bluetsman-sat-v2.pine` göstergelerinin (varsayılan ayarlarla) Python
+karşılığı. `ta.rma`, `ta.atr`, `ta.tr`, `ta.supertrend`, `ta.dmi`, `ta.barssince` ve `ta.crossover/crossunder`
+TradingView'in referans tanımlarıyla hesaplanır; `na` karşılaştırmaları Pine'daki gibi yanlış döner.
+- **Alım:** EMA 13, EMA 34'ü yukarı kestiği mumda alım skoru en az 50 ise sinyal (70 ve üstü güçlü). Skor
+  (0-100) her mumda yedi bileşenin 0-1 oranlarının ağırlıklı ortalamasıdır: Supertrend (ATR 10, çarpan 3)
+  yukarı (20), ADX(14) > 20 ve +DI baskın (15), RSI 50 → 65 (15; 75 üstünde yarıya iner), MACD histogramı
+  (15), hacim ortalamanın 1 → 2 katı (15), 5 mumluk momentum (10), fiyat > EMA 34 (10). MACD ve momentum
+  ATR(14)'e bölünür, böylece ucuz ve pahalı hissede aynı ölçektedir.
+- **Satış:** EMA 5, EMA 13'ü aşağı kestiği mumda satış skoru 70+ ise **SAT**, 50-69 ise **KAR AL**. Satış
+  skoru yalnızca düşüş teyitlerinden hesaplanır: Supertrend (çarpan 2,5) aşağı, −DI baskın, RSI 50 altı ya
+  da 70'ten dönüş, negatif/düşen MACD histogramı, kırmızı mumda yüksek hacim, negatif momentum, fiyat < EMA 13.
+- **STOP:** kapanış, alış kapanışı − 2 × alış mumundaki ATR(14) seviyesinin altına inerse.
+- **Pozisyon takibi:** iki Pine script'i aynı durum makinesini çalıştırır; panel bunu tek hesapta yürütür.
+  Pozisyon açıkken yeni alım, pozisyon yokken satış sinyali çıkmaz. KAR AL "kısmi sat"tır: pozisyonu
+  kapatmaz ve pozisyon başına bir kez çıkar; SAT ve STOP pozisyonu kapatır.
+- Hisse Detay'da grafik işaretleri Pine'daki gibidir: alım mumun altında mavi ▲, KAR AL turuncu ▼, SAT
+  kırmızı ▼, STOP mor ▼. Altında alım skorunun yedi bileşeni (✓ tam, ◐ kısmi, ✗ yok ve puan), açık
+  pozisyonun alış fiyatı, stop seviyesi ve kâr/zararı, satış skorunun bileşenleri ve seçili aralıktaki
+  geçmiş sinyaller (10 mum sonraki değişimle) yer alır.
+- Pine'dan tek fark: Pine'daki "yalnız kapanmış mumda sinyal" (repaint koruması) yerine panel seans
+  sürerken son mumu "Ön sinyal" olarak işaretler.
 - Fiyat girdisi (`panel_veri.py`): TradingView'in varsayılan grafiği gibi yalnızca bölünmeye göre
   düzeltilmiş fiyat (temettü düzeltmesi yok). Yahoo'nun kaçırdığı bölünme/bedelsizler, ±%10 fiyat
   limitinin ötesindeki açılış boşluklarından onarılır.
-- Kaynaktaki parametreler ve kurallar değiştirilmedi; ek filtre, stop/hedef ya da puanlama eklenmedi.
+- Pine'daki varsayılan parametreler ve kurallar değiştirilmeden kullanılır.
 
 ### ⏱️ Güncel veri (`market.py`, `feed.py`)
 - Önbellek piyasa saatine göre (Europe/Istanbul): seansta 15 dakikada bir, seans dışında bir
@@ -159,10 +162,10 @@ Uygulama `http://localhost:8501` adresinde açılır.
 pytest tests/ -v
 ```
 
-Göstergeler, iki Pine aktarımı (Pine tanımlarından elle hesaplanmış değerler, kesişim kuralları,
-skor aralıkları), fiyat girdisi ve bölünme onarımı, haftalık mumlar, sinyal listeleri ve takip listesi
-birim testleriyle doğrulanır. Arayüz metinlerinde tavsiye dili ("AL/SAT") yasaktır; yalnızca Satım 1.2'nin
-sinyal adları (SAT, KAR AL) özel ad olarak muaftır.
+Göstergeler, Bluetsman v2 aktarımı (Pine tanımlarından elle hesaplanmış değerler, Supertrend/DMI,
+skor bileşenleri, pozisyon durum makinesi: tekrar alım engeli, kısmi KAR AL, STOP), fiyat girdisi ve bölünme onarımı, haftalık mumlar, sinyal listeleri ve takip listesi
+birim testleriyle doğrulanır. Arayüz metinlerinde tavsiye dili ("AL/SAT") yasaktır; yalnızca Bluetsman'ın
+sinyal adları (SAT, KAR AL, STOP) özel ad olarak muaftır.
 
 Görsel (tarayıcı) testleri için geliştirme bağımlılıkları ayrıdır:
 
@@ -186,7 +189,7 @@ app.py              Giriş noktası: sayfa ayarları, başlık, vade seçimi, se
 tabs/
   tarama.py         BIST 100 Tarama: alım ve satış sinyalleri, kısa vade fırsatları, iki vadeli liste
   takip.py          Takip Listem sekmesi
-  hisse_detay.py    Hisse Detay: grafik, Alım 1.2 / Satım 1.2 durumu, Teknik Özet, Sinyal Karnesi
+  hisse_detay.py    Hisse Detay: grafik, Bluetsman v2 alım/satış durumu, Teknik Özet, Sinyal Karnesi
   karsilastirma.py  Karşılaştırma sekmesi
 ui/
   theme.py          Tasarım token'ları (renk, boşluk, yarıçap) — CSS ve Plotly ortak kaynağı
@@ -202,7 +205,7 @@ data.py             Yahoo Finance'den veri çekme, önbellekleme, hata yönetimi
 market.py           BIST seans saati ve önbellek zaman dilimi (Europe/Istanbul)
 feed.py             Piyasa saatine göre güncel veri, son başarılı veriye dönüş, yenileme sınırı
 indicators.py       SMA, EMA, RSI (Wilder), MACD, Bollinger Bantları — sıfırdan
-bluetsman.py        Bluetsman Alım 1.2 ve Satım 1.2 (Pine) aktarımı
+bluetsman.py        Bluetsman v2 (Pine) aktarımı: skorlar, sinyaller, pozisyon durum makinesi
 panel_veri.py       Fiyat girdisi (bölünme onarımı), haftalık mumlar, iki vadenin sinyal listeleri
 takip.py            Takip listesi modeli, satırlar ve karar özeti kuralları
 signals.py          Gösterge değerlerinden tarafsız Türkçe gözlem metinleri
@@ -212,7 +215,7 @@ data/bist_all.csv   KAP kaynaklı şirket listesi + Yahoo'da güncel verisi olup
 tools/
   update_yahoo_coverage.py  bist_all.csv'deki yahoo_data işaretlerini yeniden hesaplar
   check_bist100.py          config'teki BIST 100 listesini Borsa İstanbul'un güncel dosyasıyla karşılaştırır
-pine/               Bluetsman v2 Pine taslakları (TradingView'da deneniyor; panel hâlâ 1.2 kullanır)
+pine/               Bluetsman v2 Pine kaynak kodları (TradingView'a yapıştırılır; panel bunların karşılığıdır)
 tests/              pytest testleri
 docs/               Ekran görüntüleri
 .github/workflows/  ci.yml (testler)
@@ -262,11 +265,15 @@ ile sıfırdan yazılmıştır.
 
 - **TradingView ile küçük farklar olabilir.** Hesaplar Pine ile aynıdır, ancak EMA ve Supertrend gibi
   önceki değere bağlı göstergeler veri başlangıcına duyarlıdır: panel Yahoo'daki ilk günden (en erken
-  2000) başlar, TradingView'in verisi bazı hisselerde daha eskidir. Haftalık Satım 1.2'de son 20 satış
-  sinyali 20 yıla yayılabildiği için en çok burada fark çıkabilir. Uzun geçmiş inemezse panel son 2 yılla
-  çalışır. Yahoo ile TradingView'in hacim ve fiyat verisi de birebir aynı olmayabilir.
-- **Sinyaller nadirdir.** Alım 1.2 sekiz koşulun aynı mumda sağlanmasını ister; birçok günde BIST 100'de
-  hiç sinyal oluşmaz. Satım 1.2'de skoru 40'ın altında kalan satış kesişimleri göstergede işaretlenmez.
+  2000) başlar, TradingView'in verisi bazı hisselerde daha eskidir. Pozisyon durumu (açık pozisyon, KAR AL
+  alındı mı) geçmişe bağlı olduğu için farklı başlangıç noktası bazı sinyalleri değiştirebilir. Uzun geçmiş
+  inemezse panel son 2 yılla çalışır. Yahoo ile TradingView'in hacim ve fiyat verisi de birebir aynı
+  olmayabilir.
+- **Bluetsman v2, TradingView'da paneldeki varsayılan ayarlarla çalıştırılmalıdır.** Ayarları TradingView'da
+  değiştirirsen panelle sonuçlar farklılaşır.
+- **Sinyaller nadirdir.** Alım için EMA kesişimi ve skor ≥ 50 gerekir, pozisyon açıkken yeni alım çıkmaz;
+  birçok günde BIST 100'de hiç sinyal oluşmaz. Skoru 50'nin altında kalan satış kesişimleri işaretlenmez.
+- **Stop sabittir.** STOP seviyesi alışta belirlenir ve sonra yükselmez (iz süren stop değildir).
 - **BIST 100 listesi elle güncellenir.** Endeks bileşenleri üç ayda bir
   değişebilir; liste `config.py` içinde belirtilen tarihte doğrulanmıştır.
   `python tools/check_bist100.py` farkları gösterir.

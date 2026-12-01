@@ -1,4 +1,4 @@
-"""Hisse Detay sekmesi: hero, mum grafiği, Bluetsman Alım 1.2 / Satım 1.2 durumu, Teknik Özet, Sinyal Karnesi."""
+"""Hisse Detay sekmesi: hero, mum grafiği, Bluetsman v2 alım/satış durumu, Teknik Özet, Sinyal Karnesi."""
 
 from datetime import timedelta
 
@@ -76,6 +76,9 @@ from ui_text import (
     BL_ITEM_LABELS,
     BL_KIND_LABELS,
     BL_MET,
+    BL_POSITION_NONE,
+    BL_POSITION_OPEN,
+    BL_POSITION_OPEN_KAR_AL,
     BL_SCORE_LABEL,
     BL_STATUS_NONE,
     BL_STATUS_NO_DATA,
@@ -108,6 +111,7 @@ from ui_text import (
     CHART_BL_SIGNAL,
     CHART_KAR_AL,
     CHART_SAT,
+    CHART_STOP,
     CHART_SERIES_BL_FAST,
     CHART_SERIES_BL_SELL,
     CHART_SERIES_BL_SLOW,
@@ -168,7 +172,7 @@ SMA_CROSS_LOOKBACK = 10  # signals.describe_golden_death_cross ile aynı
 SIGNAL_LOOKBACK = 10  # BIST 100 Tarama ile aynı
 HISTORY_ROWS = 10
 HISTORY_HORIZON = 10
-SELL_COLORS = {"sat": t.DOWN_TEXT, "kar_al": t.ACCENT_TEXT}
+SELL_COLORS = {"sat": t.DOWN_TEXT, "kar_al": t.WARN, "stop": t.STOP}
 
 
 # ---------------------------------------------------------------------------
@@ -301,7 +305,7 @@ def _render_teknik_ozet(close, sma50_series, sma200_series, rsi_series, macd_df)
 
 
 # ---------------------------------------------------------------------------
-# Bluetsman Alım 1.2 / Satım 1.2
+# Bluetsman v2
 # ---------------------------------------------------------------------------
 
 def _when(once: int, vade: str) -> str:
@@ -318,6 +322,7 @@ def _render_signal_history(sonuc: pd.DataFrame, vade: str) -> None:
         counts = history["tur"].value_counts()
         st.markdown(BL_HISTORY_SUMMARY.format(
             alim=int(counts.get("alim", 0)), kar_al=int(counts.get("kar_al", 0)), sat=int(counts.get("sat", 0)),
+            stop=int(counts.get("stop", 0)),
         ))
         recent = history.iloc[:HISTORY_ROWS]
         forward = recent["forward_return"].to_numpy()
@@ -342,8 +347,28 @@ def _render_signal_history(sonuc: pd.DataFrame, vade: str) -> None:
         st.caption(BL_HISTORY_CAPTION[vade].format(n=HISTORY_HORIZON))
 
 
-def _mark(ok: bool) -> str:
-    return "✓" if ok else "✗"
+def _mark(oran: float) -> str:
+    """Bileşenin aldığı puan oranı: tam ✓, kısmi ◐, hiç ✗."""
+    return "✓" if oran >= 0.999 else "◐" if oran > 0 else "✗"
+
+
+def _pozisyon_satiri(sonuc: pd.DataFrame, vade: str) -> str:
+    last = sonuc.iloc[-1]
+    if not bool(last["pozisyonda"]):
+        return BL_POSITION_NONE
+    alim = pv.son_alim(sonuc, len(sonuc))
+    when = _when(alim["once"], vade).lower() if alim else "—"
+    sablon = BL_POSITION_OPEN_KAR_AL if _kar_al_alindi(sonuc) else BL_POSITION_OPEN
+    return sablon.format(price=fmt_num(last["alis_fiyati"], 2), when=when,
+                         stop=fmt_num(last["stop_seviyesi"], 2), pl=fmt_pct(last["kar_zarar"]))
+
+
+def _kar_al_alindi(sonuc: pd.DataFrame) -> bool:
+    """Açık pozisyonda (son alımdan bu yana) KAR AL sinyali çıktı mı?"""
+    alimlar = sonuc.index[sonuc["buy_signal"].astype(bool)]
+    if not len(alimlar):
+        return False
+    return bool(sonuc.loc[alimlar[-1]:, pv.SATIS_ONEKI + "kar_al"].astype(bool).any())
 
 
 def _render_alim_karti(sonuc: pd.DataFrame, vade: str, provisional: bool) -> None:
@@ -356,8 +381,7 @@ def _render_alim_karti(sonuc: pd.DataFrame, vade: str, provisional: bool) -> Non
                                         score=round(alim["skor"]))
     else:
         title = BL_STATUS_NONE[vade].format(days=SIGNAL_LOOKBACK)
-    met = sum(bool(last[c]) for c in bluetsman.CONDITIONS)
-    satirlar = [BL_MET.format(met=met, total=len(bluetsman.CONDITIONS))]
+    satirlar = [BL_MET, _pozisyon_satiri(sonuc, vade)]
     if vade == pv.KISA:
         # Seans sürerken bugünkü mum için (son mum kapanmadı), değilse bir sonraki mum için
         kaynak = sonuc.iloc[:-1] if provisional else sonuc
@@ -371,7 +395,8 @@ def _render_alim_karti(sonuc: pd.DataFrame, vade: str, provisional: bool) -> Non
         elif eksik:
             satirlar.append(BL_TRIGGER_MISSING.format(
                 price=fmt_num(eksik["fiyat"], 2), pct=fmt_pct((eksik["fiyat"] / fiyat - 1) * 100),
-                missing=", ".join(BL_ITEM_LABELS[k] for k in eksik["eksik"])))
+                score=fmt_num(eksik["skor"], 0),
+                missing=", ".join(BL_ITEM_LABELS[k] for k in eksik["eksik"]) or "—"))
         elif iki := pv.iki_gun_tetigi(kaynak):
             satirlar.append(BL_TRIGGER_TWO[provisional].format(
                 price=fmt_num(iki["fiyat2"], 2), pct=fmt_pct((iki["fiyat2"] / fiyat - 1) * 100),
@@ -381,8 +406,8 @@ def _render_alim_karti(sonuc: pd.DataFrame, vade: str, provisional: bool) -> Non
         subtitle_lines=satirlar,
         score=float(last["score"]),
         score_label=BL_SCORE_LABEL,
-        items=[(f"{_mark(bool(last[c]))} {BL_ITEM_LABELS[c]}", float(last[f"p_{c}"]), bluetsman.MAX_POINTS[c])
-               for c in bluetsman.CONDITIONS],
+        items=[(f"{_mark(float(last[f'f_{c}']))} {BL_ITEM_LABELS[c]}", float(last[f"p_{c}"]), bluetsman.MAX_POINTS[c])
+               for c in bluetsman.COMPONENTS],
     )
 
 
@@ -399,16 +424,15 @@ def _render_satis_karti(sonuc: pd.DataFrame, vade: str, provisional: bool) -> No
                                         date=fmt_date(satis["tarih"]), score=round(satis["skor"]))
     else:
         title = ST_STATUS_NONE[vade].format(days=SIGNAL_LOOKBACK)
-    puan = sum(float(last[f"{on}p_{c}"]) for c in bluetsman.SELL_POINTS)
     score_card(
         title=title,
         subtitle_lines=[ST_RULE],
-        score=puan,
+        score=float(last[on + "sell_score"]),
         score_label=ST_SCORE_LABEL,
-        items=[(f"{_mark(bool(last[on + c]))} {ST_ITEM_LABELS[c]}", float(last[f"{on}p_{c}"]), m)
+        items=[(f"{_mark(float(last[f'{on}f_{c}']))} {ST_ITEM_LABELS[c]}", float(last[f"{on}p_{c}"]), m)
                for c, m in bluetsman.SELL_POINTS.items()],
         aria_label=ST_CARD_TITLE,
-        # Renk yalnızca bugün sinyal varsa: SAT kırmızı, KAR AL mavi (Pine'daki gibi); yoksa nötr
+        # Renk yalnızca bugün sinyal varsa: SAT kırmızı, KAR AL turuncu, STOP mor (Pine'daki gibi); yoksa nötr
         color=SELL_COLORS.get(satis["tur"]) if satis and satis["once"] == 0 else t.TEXT_3,
     )
 
@@ -660,6 +684,7 @@ def render(device: str, ctx: dict) -> None:
             "signal_scores": visible.loc[visible["buy_signal"].eq(True), "score"],
             "kar_al_scores": visible.loc[visible[on + "kar_al"].eq(True), on + "sell_score"],
             "sat_scores": visible.loc[visible[on + "sat"].eq(True), on + "sell_score"],
+            "stop_scores": visible.loc[visible[on + "stop"].eq(True), on + "sell_score"],
         }
     legend_items = [
         (name, charts.OVERLAY_COLORS[key], "line")
@@ -673,8 +698,9 @@ def render(device: str, ctx: dict) -> None:
     if show_bluetsman:
         legend_items += [
             (CHART_BL_SIGNAL, charts.OVERLAY_COLORS["bl_signal"], "tri-up accent"),
-            (CHART_KAR_AL, charts.OVERLAY_COLORS["bl_signal"], "tri-up accent"),
+            (CHART_KAR_AL, t.WARN, "tri-down"),
             (CHART_SAT, t.DOWN, "tri-down"),
+            (CHART_STOP, t.STOP, "tri-down"),
         ]
     legend_items += [
         (CHART_SERIES_MACD, charts.OVERLAY_COLORS["macd"], "line"),

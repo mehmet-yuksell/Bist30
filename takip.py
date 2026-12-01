@@ -4,12 +4,12 @@ Liste kaydı: {"kod": "THYAO", "alis": 310.5 | None, "adet": 100 | None, "not": 
 Alış fiyatı girilmiş hisse "elimde var" sayılır.
 
 Karar özeti (bir hisse birden fazla grupta olabilir; "yakın" = son 5 bar içinde; sinyaller
-yalnızca Bluetsman Alım 1.2 ve Satım 1.2'den, iki vade için ayrı ayrı):
+yalnızca Bluetsman v2'den, iki vade için ayrı ayrı):
 - Satışı değerlendir: elimde ve SAT sinyali geldi.
 - Kâr almayı düşün: elimde ve KAR AL sinyali geldi.
 - Alımı değerlendir: elimde değil, alım sinyali geldi ve ardından satış sinyali gelmedi.
 - Takipte kal: EMA 13 EMA 34'ün %1'inden yakın ve alım skoru son 3 bardır yükseliyor (günlük).
-- Sinyale 1 mum: elimde değil ve günlük Alım 1.2 sinyali için gereken kapanış %5'ten yakın
+- Sinyale 1 mum: elimde değil ve günlük alım sinyali için gereken kapanış %5'ten yakın
   (panel_veri.sinyal_tetigi; seans sürerken bugünkü kapanış için).
 """
 
@@ -173,7 +173,7 @@ def karar_ozeti(satirlar: list[dict], seans: bool = False) -> dict[str, list[tup
             etiket = "günlük" if vade == pv.KISA else "haftalık"
             sat = v["sat"]
             if sahip and sat and sat["once"] <= YAKIN:
-                grup = "sat" if sat["tur"] == "sat" else "kar"
+                grup = "kar" if sat["tur"] == "kar_al" else "sat"   # STOP ve SAT: satışı değerlendir
                 gruplar[grup].append((kod, f"{sat['ad']} sinyali, skor {sat['skor']:.0f} ({etiket})"))
             elif not sahip and v["acik_al"]:
                 gruplar["al"].append((kod, f"alım sinyali, skor {v['acik_al']['skor']:.0f} ({etiket})"))

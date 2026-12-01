@@ -1,4 +1,4 @@
-"""Panel verisi: ham Yahoo tablosundan Bluetsman Alım 1.2 ve Satım 1.2 sinyalleri (arayüzden bağımsız).
+"""Panel verisi: ham Yahoo tablosundan Bluetsman v2 alım, satış ve STOP sinyalleri (arayüzden bağımsız).
 
 - girdi: Yahoo'nun OHLCV tablosunu göstergelerin beklediği biçime getirir ve Yahoo'nun kaçırdığı
   ya da yanlış güne yazdığı bölünme/bedelsizleri onarır (bolunme_onar). Temettü düzeltmesi
@@ -7,7 +7,9 @@
 - Günlük vade günlük, haftalık vade haftalık (cuma kapanışlı) barlarla çalışır; iki gösterge de
   her iki vadede aynı Pine kurallarıyla hesaplanır. Haftalık son bar, haftanın son işlem günü
   kapanmadan tamamlanmış sayılmaz.
-- Satış sinyalinin iki türü vardır: SAT (skor 61-100) ve KAR AL (skor 40-60).
+- Satış sinyalinin üç türü vardır: STOP (alış − 2 × ATR altında kapanış), SAT (satış skoru 70+) ve
+  KAR AL (50-69; pozisyonu kapatmaz, pozisyon başına bir kez). Sinyaller pozisyon takibiyle üretilir:
+  pozisyon açıkken yeni alım, pozisyon yokken satış sinyali çıkmaz (bluetsman.py).
 """
 
 import pandas as pd
@@ -17,12 +19,11 @@ import bluetsman
 KISA, ORTA = "kisa", "orta"
 MIN_BARS = {KISA: 60, ORTA: 40}  # EMA 34 + ADX ısınması için en az bu kadar bar
 TARAMA_BARLARI = {KISA: 500, ORTA: 260}  # analiz(kirp=True) sonucunda kalan son barlar (~2 / ~5 yıl)
-# Satım 1.2'nin hacim ortalaması son 20 satış sinyalini kullanır; BIST 100'de bu 20 sinyal günlükte en
-# fazla ~9 yıla yayıldı (2026-11 ölçümü: 10 yılla hesap tüm geçmişle aynı etiketleri verdi).
+# Pozisyon durumu geçmişe bağlıdır (açık pozisyon, KAR AL alındı mı); uzun geçmiş başlangıç etkisini siler.
 GUNLUK_GECMIS = 2600
 OHLC = ["Open", "High", "Low", "Close"]
-SATIS_TURLERI = (("sat", "SAT"), ("kar_al", "KAR AL"))  # öncelik sırası
-SATIS_ONEKI = "s_"
+SATIS_TURLERI = (("stop", "STOP"), ("sat", "SAT"), ("kar_al", "KAR AL"))  # öncelik sırası
+SATIS_ONEKI = bluetsman.SELL_PREFIX
 
 # Borsa İstanbul'da günlük fiyat limiti ±%10'dur; açılış bu bandın dışındaysa o gün bir
 # kurumsal işlem (bölünme, bedelsiz/bedelli sermaye artırımı) vardır. Yukarı yönde eşik
@@ -77,7 +78,7 @@ def haftalik(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def analiz(df: pd.DataFrame, vade: str, kirp: bool = True) -> pd.DataFrame | None:
-    """Vadenin barları + Alım 1.2 sütunları + Satım 1.2 sütunları ('s_' önekli); veri azsa None.
+    """Vadenin barları + Bluetsman v2 sütunları (satış sütunları 's_' önekli); veri azsa None.
 
     Haftalık göstergeler verilen geçmişin tamamıyla, günlükler kirp=True iken son GUNLUK_GECMIS günle
     hesaplanır (kirp=False: tamamı). kirp=True ise yalnızca son TARAMA_BARLARI bar döner (tarama ve
@@ -99,7 +100,7 @@ def _analiz(gunluk: pd.DataFrame, vade: str, kirp: bool) -> pd.DataFrame | None:
         bars = gunluk.iloc[-GUNLUK_GECMIS:] if kirp else gunluk
     if len(bars) < MIN_BARS[vade]:
         return None
-    sonuc = pd.concat([bars, bluetsman.compute(bars), bluetsman.compute_sell(bars).add_prefix(SATIS_ONEKI)], axis=1)
+    sonuc = pd.concat([bars, bluetsman.compute(bars)], axis=1)
     return sonuc.iloc[-TARAMA_BARLARI[vade]:] if kirp else sonuc
 
 
@@ -113,7 +114,7 @@ def _once(sonuc: pd.DataFrame, tarih) -> int:
 
 
 def satis_turu(satir: pd.Series) -> tuple[str, str] | None:
-    """Bir barın satış sinyali türü: ('sat', 'SAT') / ('kar_al', 'KAR AL') ya da None."""
+    """Bir barın satış sinyali türü: ('stop', 'STOP') / ('sat', 'SAT') / ('kar_al', 'KAR AL') ya da None."""
     for tur, ad in SATIS_TURLERI:
         if bool(satir[SATIS_ONEKI + tur]):
             return tur, ad
@@ -121,7 +122,7 @@ def satis_turu(satir: pd.Series) -> tuple[str, str] | None:
 
 
 def alim_sinyalleri(sonuc: pd.DataFrame, son_bar: int) -> list[dict]:
-    """Son `son_bar` bardaki Alım 1.2 sinyalleri, en yeni önce.
+    """Son `son_bar` bardaki alım sinyalleri, en yeni önce.
 
     Her biri: once (kaç bar önce, 0 = son bar), tarih, skor, fiyat (sinyal kapanışı),
     degisim (sinyal kapanışından son kapanışa %).
@@ -136,15 +137,22 @@ def alim_sinyalleri(sonuc: pd.DataFrame, son_bar: int) -> list[dict]:
 
 
 def satis_sinyalleri(sonuc: pd.DataFrame, son_bar: int) -> list[dict]:
-    """Son `son_bar` bardaki KAR AL / SAT sinyalleri, en yeni önce: once, tarih, tur, ad, skor, fiyat."""
+    """Son `son_bar` bardaki STOP / SAT / KAR AL sinyalleri, en yeni önce: once, tarih, tur, ad, skor, fiyat,
+    kz (pozisyonu kapatan sinyalde alıştan bu yana %, KAR AL'da o anki %)."""
     pencere = sonuc.iloc[-son_bar:]
     sinyaller = []
     for tarih, satir in pencere.iloc[::-1].iterrows():
         tur = satis_turu(satir)
         if tur:
             sinyaller.append({"once": _once(sonuc, tarih), "tarih": tarih, "tur": tur[0], "ad": tur[1],
-                              "skor": float(satir[SATIS_ONEKI + "sell_score"]), "fiyat": float(satir["Close"])})
+                              "skor": float(satir[SATIS_ONEKI + "sell_score"]), "fiyat": float(satir["Close"]),
+                              "kz": _kz(satir)})
     return sinyaller
+
+
+def _kz(satir: pd.Series) -> float | None:
+    deger = satir["cikis_kar_zarar"] if pd.notna(satir["cikis_kar_zarar"]) else satir["kar_zarar"]
+    return float(deger) if pd.notna(deger) else None
 
 
 def son_alim(sonuc: pd.DataFrame, son_bar: int) -> dict | None:
@@ -158,25 +166,31 @@ def son_satis(sonuc: pd.DataFrame, son_bar: int) -> dict | None:
 
 
 def acik_alim(sonuc: pd.DataFrame, son_bar: int) -> dict | None:
-    """Son `son_bar` bardaki en yeni alım sinyali, ardından satış sinyali gelmediyse (yoksa None)."""
+    """Son `son_bar` bardaki en yeni alım sinyali, pozisyon hâlâ açıksa (STOP/SAT gelmediyse; yoksa None).
+
+    Yeni alım yalnızca pozisyon boşken çıktığı için pencerdeki en yeni alım, açık pozisyonun alışıdır.
+    """
     alim = son_alim(sonuc, son_bar)
-    satis = son_satis(sonuc, son_bar)
-    if alim is None or (satis is not None and satis["once"] < alim["once"]):
+    if alim is None or not bool(sonuc["pozisyonda"].iloc[-1]):
         return None
     return alim
 
 
 # ---------------------------------------------------------------------------
-# Sinyal tetiği: bir sonraki mumda Alım 1.2 sinyali için gereken kapanış ve hacim
+# Sinyal tetiği: bir sonraki mumda alım sinyali için gereken kapanış ve hacim
 # ---------------------------------------------------------------------------
-# Sinyal, EMA 13'ün EMA 34'ü yukarı kestiği mumda oluşur; bu kesişimin hangi kapanışta olacağı bir
-# önceki mumdan bellidir (EMA'lar doğrusal güncellenir). O fiyattan başlayarak birkaç adım yukarı
-# denenir: sonraki mum o kapanışla ve ortalamanın üstünde hacimle gelseydi, sekiz koşulun hepsi
-# sağlanır mıydı (gösterge aynen bluetsman.compute ile hesaplanır)?
+# Sinyal, EMA 13'ün EMA 34'ü yukarı kestiği mumda alım skoru en az 50 ise oluşur; kesişimin hangi
+# kapanışta olacağı bir önceki mumdan bellidir (EMA'lar doğrusal güncellenir). O fiyattan başlayarak
+# birkaç adım yukarı denenir: sonraki mum o kapanışla ve ortalamanın biraz üstünde hacimle gelseydi
+# sinyal oluşur muydu (gösterge aynen bluetsman.compute ile hesaplanır)? Pozisyon açıkken yeni alım
+# sinyali çıkmadığı için o hisselerde tetik aranmaz.
 
 TETIK_MAX_ARTIS = 0.05                       # bugünkü kapanıştan en fazla bu kadar yukarıdaki tetikler
 TETIK_ADIMLARI = (0.0, 0.01, 0.02, 0.03, 0.04, 0.05)
 TETIK_PAYI = 0.001                           # kesişimin kesin gerçekleşmesi için fiyata eklenen pay
+TETIK_HACIM_KAT = 1.05                       # varsayılan sonraki mum hacmi: 20 mumluk ortalamanın bu katı
+ZAYIF_ORAN = 0.5                             # bileşen puanının yarısından azını alıyorsa "zayıf"
+YAKIN_SKOR_FARKI = 10                        # skor en fazla bu kadar eksikse "kesişime yakın, skor biraz düşük"
 
 
 def kesisim_fiyati(ema_hizli: float, ema_yavas: float) -> float:
@@ -187,15 +201,16 @@ def kesisim_fiyati(ema_hizli: float, ema_yavas: float) -> float:
 
 
 def gereken_hacim(hacim: pd.Series) -> float:
-    """Sonraki mumun hacmi bundan büyükse hacim koşulu (20 mumluk ortalama x 1,05) sağlanır."""
-    m, n = bluetsman.VOLUME_MULTIPLIER, bluetsman.VOLUME_LENGTH
+    """Sonraki mumun hacmi bundan büyükse, o mum dahil 20 mumluk ortalamanın 1,05 katını geçer."""
+    m, n = TETIK_HACIM_KAT, bluetsman.VOLUME_LENGTH
     return m * float(hacim.iloc[-(n - 1):].sum()) / (n - m)
 
 
 def _baslangic(sonuc: pd.DataFrame) -> float | None:
-    """Kesişim için gereken kapanış (en az bugünkü kapanış); EMA 13 zaten üstteyse ya da %5'ten uzaksa None."""
+    """Kesişim için gereken kapanış (en az bugünkü kapanış); pozisyon açıksa, EMA 13 zaten üstteyse ya da
+    %5'ten uzaksa None."""
     son = sonuc.iloc[-1]
-    if float(son["ema_fast"]) > float(son["ema_slow"]):
+    if bool(son["pozisyonda"]) or float(son["ema_fast"]) > float(son["ema_slow"]):
         return None
     kapanis = float(son["Close"])
     baslangic = max(kesisim_fiyati(float(son["ema_fast"]), float(son["ema_slow"])), kapanis) * (1 + TETIK_PAYI)
@@ -203,7 +218,7 @@ def _baslangic(sonuc: pd.DataFrame) -> float | None:
 
 
 def _sonraki_mum(sonuc: pd.DataFrame, fiyat: float, hacim: float) -> pd.Series:
-    """Sonraki mum bu kapanış ve hacimle gelseydi Alım 1.2'nin o mumdaki sonucu."""
+    """Sonraki mum bu kapanış ve hacimle gelseydi göstergenin o mumdaki sonucu."""
     bars = sonuc[OHLC + ["Volume"]]
     kapanis = float(bars["Close"].iloc[-1])
     mum = pd.DataFrame({"Open": [kapanis], "High": [max(kapanis, fiyat)], "Low": [min(kapanis, fiyat)],
@@ -212,11 +227,11 @@ def _sonraki_mum(sonuc: pd.DataFrame, fiyat: float, hacim: float) -> pd.Series:
 
 
 def sinyal_tetigi(sonuc: pd.DataFrame) -> dict | None:
-    """Bir sonraki mumda Alım 1.2 sinyali için gereken en düşük kapanış (adımlı arama) ve hacim.
+    """Bir sonraki mumda alım sinyali için gereken en düşük kapanış (adımlı arama) ve hacim.
 
-    sonuc: analiz() çıktısı (günlük). EMA 13 zaten EMA 34'ün üstündeyse ya da gereken fiyat
-    %5'ten fazla yukarıdaysa None. Döner: fiyat, artis (oran), hacim, hacim_kat (20 mumluk
-    ortalamaya göre), skor (o kapanışta beklenen Alım 1.2 skoru).
+    sonuc: analiz() çıktısı (günlük). Pozisyon açıksa, EMA 13 zaten EMA 34'ün üstündeyse ya da gereken
+    fiyat %5'ten fazla yukarıdaysa None. Döner: fiyat, artis (oran), hacim, hacim_kat (20 mumluk
+    ortalamaya göre), skor (o kapanışta beklenen alım skoru).
     """
     baslangic = _baslangic(sonuc)
     if baslangic is None:
@@ -240,14 +255,15 @@ IKI_GUN_ADIMLARI = (0.0, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04)  # 
 
 def iki_gun_tetigi(sonuc: pd.DataFrame) -> dict | None:
     """Sinyal iki mum sonra mı: iki gün art arda aynı oranda (en fazla %4) yükselişte, 1. gün kesişim
-    olmadan 2. gün Alım 1.2 sinyali oluşuyor mu (1. gün ortalama hacim, 2. gün gereken hacim)?
+    olmadan 2. gün alım sinyali oluşuyor mu (1. gün ortalama hacim, 2. gün gereken hacim)?
 
-    1. gün kesişiyorsa (sinyal_tetigi'nin işi) ya da %4'lük iki yükselişle bile kesişim olmuyorsa None.
-    Döner: oran (günlük yükseliş), fiyat1, fiyat2 (iki günün kapanışları), skor (2. gün beklenen skor).
+    Pozisyon açıksa, 1. gün kesişiyorsa (sinyal_tetigi'nin işi) ya da %4'lük iki yükselişle bile kesişim
+    olmuyorsa None. Döner: oran (günlük yükseliş), fiyat1, fiyat2 (iki günün kapanışları), skor (2. gün
+    beklenen skor).
     """
     son = sonuc.iloc[-1]
     ema_h, ema_y, kapanis = float(son["ema_fast"]), float(son["ema_slow"]), float(son["Close"])
-    if ema_h > ema_y:
+    if bool(son["pozisyonda"]) or ema_h > ema_y:
         return None
     a_h, a_y = 2 / (bluetsman.EMA_FAST + 1), 2 / (bluetsman.EMA_SLOW + 1)
     en_fazla = 1 + IKI_GUN_ADIMLARI[-1]
@@ -256,7 +272,7 @@ def iki_gun_tetigi(sonuc: pd.DataFrame) -> dict | None:
         return None
     bars = sonuc[OHLC + ["Volume"]]
     hacim = bars["Volume"].astype(float)
-    n, m = bluetsman.VOLUME_LENGTH, bluetsman.VOLUME_MULTIPLIER
+    n, m = bluetsman.VOLUME_LENGTH, TETIK_HACIM_KAT
     v1 = float(hacim.iloc[-n:].mean())
     v2 = m * (float(hacim.iloc[-(n - 2):].sum()) + v1) / (n - m) * 1.01
     gunler = [bars.index[-1] + pd.offsets.BDay(1), bars.index[-1] + pd.offsets.BDay(2)]
@@ -273,40 +289,52 @@ def iki_gun_tetigi(sonuc: pd.DataFrame) -> dict | None:
 
 
 def eksik_kosullar(sonuc: pd.DataFrame) -> dict | None:
-    """Kesişim fiyatı %5 içinde ama o fiyatta (ortalamanın üstünde hacimle) sinyal oluşmuyorsa, eksik
-    kalan koşullar: {fiyat, artis, eksik: [koşul]}. Sinyal oluşuyorsa ya da uzaksa None."""
+    """Kesişim fiyatı %5 içinde ama o fiyatta (ortalamanın üstünde hacimle) alım skoru 50'ye ulaşmıyorsa:
+    {fiyat, artis, skor (o fiyatta beklenen), eksik: [puanının yarısından azını alan bileşenler]}.
+    Sinyal oluşuyorsa, pozisyon açıksa ya da kesişim uzaksa None."""
     baslangic = _baslangic(sonuc)
     if baslangic is None:
         return None
     sim = _sonraki_mum(sonuc, baslangic, gereken_hacim(sonuc["Volume"]) * 1.01)
-    eksik = [c for c in bluetsman.CONDITIONS if not bool(sim[c])]
-    if not eksik:
+    if bool(sim["buy_signal"]):
         return None
-    return {"fiyat": baslangic, "artis": baslangic / float(sonuc["Close"].iloc[-1]) - 1, "eksik": eksik}
+    eksik = [c for c in bluetsman.COMPONENTS if float(sim[f"f_{c}"]) < ZAYIF_ORAN]
+    return {"fiyat": baslangic, "artis": baslangic / float(sonuc["Close"].iloc[-1]) - 1,
+            "skor": float(sim["score"]), "eksik": eksik}
 
 
 # ---------------------------------------------------------------------------
-# Günün adayı (günlük): Alım 1.2'nin kesişim dışındaki 7 koşulu + skor eşiği
+# Günün adayı (günlük): pozisyonu boş, kesişime yakın ve alım skoru yüksek hisseler
 # ---------------------------------------------------------------------------
-# Alım 1.2 sinyali ortalama 5-6 işlem gününde bir çıktığı için, sinyal olmayan günlerde de bakılacak
-# bir aday gösterilir. Kural Mehmet'in seçimiyle (2026-11-28) geçmiş ölçümdeki V7'dir: 3 günlük
-# dönemlerin ~%94'ünde aday çıkar; seçilen hisse geçmişte BIST 100 ortalamasından iyi gitmedi.
+# Alım sinyali seyrek çıktığı için her gün bakılacak bir aday gösterilir. Kural (Mehmet'in seçimi,
+# 2026-12-01): pozisyon boşken EMA 13 henüz EMA 34'ün altında, kesişim için gereken kapanış en fazla
+# %3 yukarıda ve alım skoru en az 70. Kuralın geçmiş sonucu aday_gecmisi ile ölçülür.
 
 ADAY_MIN_SKOR = 70
-ADAY_KOSULLARI = tuple(c for c in bluetsman.CONDITIONS if c != "ema_cross")
+ADAY_MAX_UZAKLIK = 0.03
+YAKIN_MAX_UZAKLIK = TETIK_MAX_ARTIS
+
+
+def kesisim_uzakligi(sonuc: pd.DataFrame) -> pd.Series:
+    """Her bar için: EMA 13, EMA 34'ün altındaysa kesişim için gereken kapanışın o barın kapanışından
+    uzaklığı (oran, en az 0); EMA 13 üstteyse NaN."""
+    a_h, a_y = 2 / (bluetsman.EMA_FAST + 1), 2 / (bluetsman.EMA_SLOW + 1)
+    fiyat = ((1 - a_y) * sonuc["ema_slow"] - (1 - a_h) * sonuc["ema_fast"]) / (a_h - a_y)
+    return (fiyat / sonuc["Close"] - 1).clip(lower=0).where(sonuc["ema_fast"] <= sonuc["ema_slow"])
 
 
 def aday_mi(sonuc: pd.DataFrame) -> pd.Series:
-    """Her bar için: kesişim dışındaki 7 koşul sağlanıyor ve Alım 1.2 skoru en az 70."""
-    return sonuc[list(ADAY_KOSULLARI)].astype(bool).all(axis=1) & (sonuc["score"] >= ADAY_MIN_SKOR)
+    """Her bar için: pozisyon boş, kesişime en fazla %3 uzak ve alım skoru en az 70."""
+    bos = ~sonuc["pozisyonda"].astype(bool)
+    return bos & (kesisim_uzakligi(sonuc) <= ADAY_MAX_UZAKLIK) & (sonuc["score"] >= ADAY_MIN_SKOR)
 
 
 def gunun_adaylari(sonuclar: dict[str, pd.DataFrame], pencere: int = 3) -> list[dict]:
     """En yeni adaylar, skora göre (yüksekten düşüğe). Son barda aday yoksa geriye doğru `pencere` bara
     kadar bakılır; böylece en az `pencere` günde bir aday gösterilir.
 
-    Her biri: kod, skor, kosul (8 koşuldan kaçı), once (kaç bar önce), fiyat (aday günü kapanışı),
-    degisim (o günden son kapanışa %).
+    Her biri: kod, skor, uzaklik (kesişim için gereken artış, oran), once (kaç bar önce), fiyat (aday günü
+    kapanışı), degisim (o günden son kapanışa %).
     """
     isaretler = {kod: aday_mi(s) for kod, s in sonuclar.items()}
     for once in range(pencere):
@@ -317,7 +345,7 @@ def gunun_adaylari(sonuclar: dict[str, pd.DataFrame], pencere: int = 3) -> list[
             satir = sonuc.iloc[-1 - once]
             adaylar.append({
                 "kod": kod, "skor": float(satir["score"]), "once": once,
-                "kosul": int(sum(bool(satir[c]) for c in bluetsman.CONDITIONS)),
+                "uzaklik": float(kesisim_uzakligi(sonuc).iloc[-1 - once]),
                 "fiyat": float(satir["Close"]),
                 "degisim": (float(sonuc["Close"].iloc[-1]) / float(satir["Close"]) - 1) * 100,
             })
@@ -327,22 +355,22 @@ def gunun_adaylari(sonuclar: dict[str, pd.DataFrame], pencere: int = 3) -> list[
 
 
 def yakin_adaylar(sonuclar: dict[str, pd.DataFrame]) -> list[dict]:
-    """Son 3 günde tam aday yoksa: bugün trendi yukarı olan (fiyat > EMA 34, EMA 13 > EMA 34, Supertrend
-    yukarı) hisseler, aday koşullarından en çoğunu sağlayan ve skoru en yüksek olan önce. Trendi yukarı
-    hisse yoksa tüm hisseler skora göre. Böylece her gün en az bir aday gösterilir. Her biri
-    gunun_adaylari ile aynı alanlar + yakin=True."""
+    """Son 3 günde tam aday yoksa: bugün pozisyonu boş ve kesişime en fazla %5 uzak hisseler, skoru en
+    yüksek önce; böyle hisse yoksa pozisyonu boş tüm hisseler skora göre. Her biri gunun_adaylari ile aynı
+    alanlar (uzaklik kesişim uzaksa None) + yakin=True."""
     satirlar = []
     for kod, sonuc in sonuclar.items():
         son = sonuc.iloc[-1]
+        if bool(son["pozisyonda"]):
+            continue
+        uzaklik = kesisim_uzakligi(sonuc).iloc[-1]
         satirlar.append({
             "kod": kod, "skor": float(son["score"]), "once": 0, "yakin": True,
-            "kosul": int(sum(bool(son[c]) for c in bluetsman.CONDITIONS)),
-            "aday_kosul": int(sum(bool(son[c]) for c in ADAY_KOSULLARI)),
-            "trend": bool(son["price_above"]) and bool(son["supertrend"]) and float(son["ema_fast"]) > float(son["ema_slow"]),
+            "uzaklik": None if pd.isna(uzaklik) else float(uzaklik),
             "fiyat": float(son["Close"]), "degisim": 0.0,
         })
-    trendli = [s for s in satirlar if s["trend"]] or satirlar
-    return sorted(trendli, key=lambda s: (s["aday_kosul"], s["skor"]), reverse=True)
+    yakinlar = [s for s in satirlar if s["uzaklik"] is not None and s["uzaklik"] <= YAKIN_MAX_UZAKLIK]
+    return sorted(yakinlar or satirlar, key=lambda s: s["skor"], reverse=True)
 
 
 def aday_gecmisi(sonuclar: dict[str, pd.DataFrame], horizon: int = 10) -> dict:
