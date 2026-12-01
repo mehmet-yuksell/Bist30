@@ -212,6 +212,7 @@ data/bist_all.csv   KAP kaynaklı şirket listesi + Yahoo'da güncel verisi olup
 tools/
   update_yahoo_coverage.py  bist_all.csv'deki yahoo_data işaretlerini yeniden hesaplar
   check_bist100.py          config'teki BIST 100 listesini Borsa İstanbul'un güncel dosyasıyla karşılaştırır
+pine/               Bluetsman v2 Pine taslakları (TradingView'da deneniyor; panel hâlâ 1.2 kullanır)
 tests/              pytest testleri
 docs/               Ekran görüntüleri
 .github/workflows/  ci.yml (testler)

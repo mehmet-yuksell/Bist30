@@ -1,0 +1,288 @@
+//@version=5
+indicator(title="Bluetsman - Piyasanın Efendisi - Alım", shorttitle="Bluetsman-Alım", overlay=true, max_labels_count=500)
+
+// ═══════════════════════════════════════════════════════════════════════
+// 1) AYARLAR
+// ═══════════════════════════════════════════════════════════════════════
+GRUP_EMA      = "EMA"
+GRUP_ST       = "Supertrend"
+GRUP_ADX      = "ADX"
+GRUP_GOSTERGE = "Göstergeler"
+GRUP_SKOR     = "Skor"
+GRUP_SINYAL   = "Sinyal"
+GRUP_POZISYON = "Pozisyon Takibi"
+GRUP_GORUNUM  = "Görünüm"
+GRUP_SENKRON  = "Satış Senkronu — Sat script'inde değiştirdiğin ayarı burada da aynı yap"
+
+// EMA — tetikleyici: hızlı EMA yavaş EMA'yı yukarı keser
+emaHizliPeriyot = input.int(13, "Hızlı EMA", minval=1, group=GRUP_EMA)
+emaYavasPeriyot = input.int(34, "Yavaş EMA", minval=2, group=GRUP_EMA)
+
+// Supertrend — ana trend yönü
+stFaktor     = input.float(3.0, "Faktör", minval=0.5, step=0.1, group=GRUP_ST)
+stAtrPeriyot = input.int(10, "ATR periyodu", minval=1, group=GRUP_ST)
+
+// ADX / DMI — trendin gücü ve yönü
+diPeriyot    = input.int(14, "DI periyodu", minval=1, group=GRUP_ADX)
+adxYumusatma = input.int(14, "ADX yumuşatma", minval=1, group=GRUP_ADX)
+adxEsik      = input.float(20.0, "ADX eşiği", minval=0.0, step=1.0, group=GRUP_ADX)
+
+// Skor bileşenlerinin göstergeleri
+rsiPeriyot      = input.int(14, "RSI periyodu", minval=2, group=GRUP_GOSTERGE)
+rsiTamSeviye    = input.float(65.0, "RSI tam puan seviyesi", minval=51.0, maxval=100.0, group=GRUP_GOSTERGE, tooltip="RSI 50'de 0 puan, bu seviyede tam puan alır.")
+rsiAsiriAlim    = input.float(75.0, "RSI aşırı alım seviyesi", minval=50.0, maxval=100.0, group=GRUP_GOSTERGE, tooltip="Bu seviyenin üstünde RSI puanı yarıya iner (geç kalınmış alım).")
+macdHizliP      = input.int(12, "MACD hızlı", minval=1, group=GRUP_GOSTERGE)
+macdYavasP      = input.int(26, "MACD yavaş", minval=2, group=GRUP_GOSTERGE)
+macdSinyalP     = input.int(9, "MACD sinyal", minval=1, group=GRUP_GOSTERGE)
+macdTamOran     = input.float(0.25, "MACD tam puan (histogram / ATR)", minval=0.01, step=0.05, group=GRUP_GOSTERGE)
+momentumPeriyot = input.int(5, "Momentum periyodu (mum)", minval=1, group=GRUP_GOSTERGE)
+momTamOran      = input.float(1.5, "Momentum tam puan (ATR katı)", minval=0.1, step=0.1, group=GRUP_GOSTERGE)
+hacimPeriyot    = input.int(20, "Hacim ortalaması periyodu", minval=1, group=GRUP_GOSTERGE)
+hacimTamOran    = input.float(2.0, "Hacim tam puan oranı", minval=1.1, step=0.1, group=GRUP_GOSTERGE, tooltip="Hacim ortalamanın 1.0 katı → 0 puan, bu kat ve üstü → tam puan.")
+atrNormPeriyot  = input.int(14, "Normalleştirme ATR periyodu", minval=1, group=GRUP_GOSTERGE)
+
+// Skor ağırlıkları — toplamları 100 olmasa da skor otomatik 0–100'e ölçeklenir
+agirlikTrend    = input.int(20, "Ağırlık · Supertrend yönü", minval=0, group=GRUP_SKOR)
+agirlikAdx      = input.int(15, "Ağırlık · ADX (+DI baskın)", minval=0, group=GRUP_SKOR)
+agirlikRsi      = input.int(15, "Ağırlık · RSI", minval=0, group=GRUP_SKOR)
+agirlikMacd     = input.int(15, "Ağırlık · MACD histogramı", minval=0, group=GRUP_SKOR)
+agirlikHacim    = input.int(15, "Ağırlık · Hacim", minval=0, group=GRUP_SKOR)
+agirlikMomentum = input.int(10, "Ağırlık · Momentum", minval=0, group=GRUP_SKOR)
+agirlikFiyat    = input.int(10, "Ağırlık · Fiyat yavaş EMA üstünde", minval=0, group=GRUP_SKOR)
+minSkor         = input.int(50, "Minimum skor (sinyal için)", minval=0, maxval=100, group=GRUP_SKOR)
+gucluSkor       = input.int(70, "Güçlü sinyal skoru", minval=0, maxval=100, group=GRUP_SKOR)
+
+// Sinyal
+repaintKoruma = input.bool(true, "Sinyal yalnız kapanmış mumda (repaint koruması)", group=GRUP_SINYAL, tooltip="İki script'te aynı tutun.")
+
+// Pozisyon takibi
+tekrarEngeli = input.bool(true, "Pozisyon kapanmadan yeni alım gösterme", group=GRUP_POZISYON, tooltip="Açıkken, bir alımdan sonra SAT, KÂR AL (Tamamını sat modunda) veya STOP gelene kadar yeni alım çizilmez.")
+
+// Görünüm
+renkEmaHizli = input.color(color.red, "Hızlı EMA", group=GRUP_GORUNUM)
+renkEmaYavas = input.color(color.yellow, "Yavaş EMA", group=GRUP_GORUNUM)
+renkGuclu    = input.color(color.green, "Güçlü alım", group=GRUP_GORUNUM)
+renkOrta     = input.color(color.orange, "Zayıf/Orta alım", group=GRUP_GORUNUM)
+etiketGoster = input.bool(true, "Skor etiketlerini göster", group=GRUP_GORUNUM)
+etiketMesafe = input.float(1.0, "Etiket mesafesi (ATR katı)", minval=0.0, step=0.25, group=GRUP_GORUNUM)
+tabloGoster  = input.bool(true, "Bilgi tablosunu göster", group=GRUP_GORUNUM)
+
+// Satış Senkronu — Sat script'inin varsayılanlarıyla birebir aynı
+satEmaHizliP      = input.int(5, "Sat · Hızlı EMA", minval=1, group=GRUP_SENKRON)
+satEmaYavasP      = input.int(13, "Sat · Yavaş EMA", minval=2, group=GRUP_SENKRON)
+satStFaktor       = input.float(2.5, "Sat · Supertrend faktörü", minval=0.5, step=0.1, group=GRUP_SENKRON)
+satStAtrPeriyot   = input.int(10, "Sat · Supertrend ATR periyodu", minval=1, group=GRUP_SENKRON)
+satDiPeriyot      = input.int(14, "Sat · DI periyodu", minval=1, group=GRUP_SENKRON)
+satAdxYumusatma   = input.int(14, "Sat · ADX yumuşatma", minval=1, group=GRUP_SENKRON)
+satAdxEsik        = input.float(20.0, "Sat · ADX eşiği", minval=0.0, step=1.0, group=GRUP_SENKRON)
+satRsiPeriyot     = input.int(14, "Sat · RSI periyodu", minval=2, group=GRUP_SENKRON)
+satRsiTepe        = input.float(70.0, "Sat · RSI tepe seviyesi", minval=50.0, maxval=100.0, group=GRUP_SENKRON)
+satRsiPencere     = input.int(5, "Sat · RSI dönüş penceresi (mum)", minval=1, group=GRUP_SENKRON)
+satMacdHizliP     = input.int(12, "Sat · MACD hızlı", minval=1, group=GRUP_SENKRON)
+satMacdYavasP     = input.int(26, "Sat · MACD yavaş", minval=2, group=GRUP_SENKRON)
+satMacdSinyalP    = input.int(9, "Sat · MACD sinyal", minval=1, group=GRUP_SENKRON)
+satMacdTamOran    = input.float(0.25, "Sat · MACD tam puan (histogram / ATR)", minval=0.01, step=0.05, group=GRUP_SENKRON)
+satMomPeriyot     = input.int(5, "Sat · Momentum periyodu (mum)", minval=1, group=GRUP_SENKRON)
+satMomTamOran     = input.float(1.5, "Sat · Momentum tam puan (ATR katı)", minval=0.1, step=0.1, group=GRUP_SENKRON)
+satHacimPeriyot   = input.int(20, "Sat · Hacim ortalaması periyodu", minval=1, group=GRUP_SENKRON)
+satHacimTamOran   = input.float(2.0, "Sat · Hacim tam puan oranı", minval=1.1, step=0.1, group=GRUP_SENKRON)
+satAtrNormPeriyot = input.int(14, "Sat · Normalleştirme ATR periyodu", minval=1, group=GRUP_SENKRON)
+satAgirlikTrend   = input.int(15, "Sat · Ağırlık · Supertrend aşağı", minval=0, group=GRUP_SENKRON)
+satAgirlikAdx     = input.int(15, "Sat · Ağırlık · ADX (−DI baskın)", minval=0, group=GRUP_SENKRON)
+satAgirlikRsi     = input.int(15, "Sat · Ağırlık · RSI zayıflama", minval=0, group=GRUP_SENKRON)
+satAgirlikMacd    = input.int(15, "Sat · Ağırlık · MACD histogramı", minval=0, group=GRUP_SENKRON)
+satAgirlikHacim   = input.int(15, "Sat · Ağırlık · Kırmızı mumda hacim", minval=0, group=GRUP_SENKRON)
+satAgirlikMom     = input.int(15, "Sat · Ağırlık · Negatif momentum", minval=0, group=GRUP_SENKRON)
+satAgirlikFiyat   = input.int(10, "Sat · Ağırlık · Fiyat yavaş EMA altında", minval=0, group=GRUP_SENKRON)
+satMinSkor        = input.int(50, "Sat · KÂR AL minimum skoru", minval=0, maxval=100, group=GRUP_SENKRON)
+satGucluSkor      = input.int(70, "Sat · SAT (güçlü) skoru", minval=0, maxval=100, group=GRUP_SENKRON)
+satKarAlModu      = input.string("Kısmi sat", "Sat · KÂR AL modu", options=["Tamamını sat", "Kısmi sat"], group=GRUP_SENKRON)
+satStopAktif      = input.bool(true, "Sat · Stop-loss açık", group=GRUP_SENKRON)
+satStopCarpani    = input.float(2.0, "Sat · Stop çarpanı (ATR)", minval=0.1, step=0.1, group=GRUP_SENKRON)
+satStopAtrPeriyot = input.int(14, "Sat · Stop ATR periyodu", minval=1, group=GRUP_SENKRON)
+
+// ═══════════════════════════════════════════════════════════════════════
+// 2) HESAPLAMALAR
+// ═══════════════════════════════════════════════════════════════════════
+// Skor için gereken tüm gösterge değerleri (MACD ve momentum ATR'ye bölünür: fiyattan bağımsız)
+gostergeleriHesapla(simple int rsiP, simple int macdHizliV, simple int macdYavasV, simple int macdSinyalV, simple int momP, simple int hacimP, simple int atrP, simple int diP, simple int adxP) =>
+    float rsiV = ta.rsi(close, rsiP)
+    [macdC, macdS, macdH] = ta.macd(close, macdHizliV, macdYavasV, macdSinyalV)
+    float atrV = ta.atr(atrP)
+    float macdOranV = atrV > 0 ? macdH / atrV : 0.0
+    float momOranV = atrV > 0 ? (close - close[momP]) / atrV : 0.0
+    float hacimV = nz(volume)
+    float hacimOrt = ta.sma(hacimV, hacimP)
+    float hacimKatV = hacimOrt > 0 ? hacimV / hacimOrt : 0.0
+    [artiDIV, eksiDIV, adxV] = ta.dmi(diP, adxP)
+    bool macdGeriliyorV = macdH < macdH[1]
+    bool artiDIDusuyorV = artiDIV < artiDIV[1]
+    [rsiV, macdOranV, momOranV, hacimKatV, artiDIV, eksiDIV, adxV, macdGeriliyorV, artiDIDusuyorV, atrV]
+
+// Alım tarafı (bu script'in kendisi)
+emaHizli = ta.ema(close, emaHizliPeriyot)
+emaYavas = ta.ema(close, emaYavasPeriyot)
+[stDeger, stYon] = ta.supertrend(stFaktor, stAtrPeriyot)
+trendYukari = stYon < 0
+[rsiDeger, macdAtr, momentumAtr, hacimOrani, diArti, diEksi, adxDeger, macdGeriliyor, diArtiDusuyor, atrNorm] = gostergeleriHesapla(rsiPeriyot, macdHizliP, macdYavasP, macdSinyalP, momentumPeriyot, hacimPeriyot, atrNormPeriyot, diPeriyot, adxYumusatma)
+
+// Satış tarafı (senkron, çizilmez)
+satEmaHizli = ta.ema(close, satEmaHizliP)
+satEmaYavas = ta.ema(close, satEmaYavasP)
+[satStDeger, satStYon] = ta.supertrend(satStFaktor, satStAtrPeriyot)
+[satRsi, satMacdAtr, satMomAtr, satHacimOrani, satDiArti, satDiEksi, satAdx, satMacdGeriliyor, satDiArtiDusuyor, satAtrNorm] = gostergeleriHesapla(satRsiPeriyot, satMacdHizliP, satMacdYavasP, satMacdSinyalP, satMomPeriyot, satHacimPeriyot, satAtrNormPeriyot, satDiPeriyot, satAdxYumusatma)
+satRsiTepedenDondu = nz(ta.barssince(ta.crossunder(satRsi, satRsiTepe)), 1000) <= satRsiPencere
+stopAtr = ta.atr(satStopAtrPeriyot)
+
+// ═══════════════════════════════════════════════════════════════════════
+// 3) SKOR
+// ═══════════════════════════════════════════════════════════════════════
+// 0–1 arası doğrusal ölçek: deger ≤ alt → 0, deger ≥ ust → 1
+olcekle(float deger, float alt, float ust) =>
+    float oran = 0.0
+    if not na(deger) and ust > alt
+        oran := math.max(0.0, math.min(1.0, (deger - alt) / (ust - alt)))
+    oran
+
+// Alım skoru: her bileşen 0–1 oran üretir, ağırlıklı ortalama 0–100'e ölçeklenir
+alimSkoruHesapla(bool yonYukari, float adxV, float artiDI, float eksiDI, float adxSinir, float rsiV, float rsiTamV, float rsiAsiriV, float macdOran, float macdTamV, float momOran, float momTamV, float hacimKat, float hacimTamV, bool emaUstunde, float aTrend, float aAdx, float aRsi, float aMacd, float aHacim, float aMom, float aFiyat) =>
+    float fTrend = yonYukari ? 1.0 : 0.0
+    float fAdx   = adxV > adxSinir and artiDI > eksiDI ? 0.5 + 0.5 * olcekle(adxV, adxSinir, adxSinir + 20) : 0.0
+    float fRsi   = rsiV >= rsiAsiriV ? 0.5 : olcekle(rsiV, 50, rsiTamV)
+    float fMacd  = olcekle(macdOran, 0, macdTamV)
+    float fMom   = olcekle(momOran, 0, momTamV)
+    float fHacim = olcekle(hacimKat, 1.0, hacimTamV)
+    float fFiyat = emaUstunde ? 1.0 : 0.0
+    float toplamAgirlik = aTrend + aAdx + aRsi + aMacd + aHacim + aMom + aFiyat
+    float puan = aTrend * fTrend + aAdx * fAdx + aRsi * fRsi + aMacd * fMacd + aHacim * fHacim + aMom * fMom + aFiyat * fFiyat
+    toplamAgirlik > 0 ? puan / toplamAgirlik * 100 : 0.0
+
+// Satış skoru: yalnız DÜŞÜŞ teyitleri puan alır
+satSkoruHesapla(bool yonAsagi, float adxV, float artiDI, bool artiDIDusuyor, float eksiDI, float adxSinir, float rsiV, bool rsiTepeDonus, float macdOran, bool macdZayifliyor, float macdTamV, float momOran, float momTamV, float hacimKat, float hacimTamV, bool kirmiziMum, bool emaAltinda, float aTrend, float aAdx, float aRsi, float aMacd, float aHacim, float aMom, float aFiyat) =>
+    float fTrend = yonAsagi ? 1.0 : 0.0
+    float fAdx   = adxV > adxSinir and eksiDI > artiDI ? 0.5 + 0.5 * olcekle(adxV, adxSinir, adxSinir + 20) : adxV > adxSinir and artiDIDusuyor ? 0.4 : 0.0
+    float fRsi   = math.max(olcekle(50 - rsiV, 0, 10), rsiTepeDonus ? 1.0 : 0.0)
+    float fMacd  = math.max(olcekle(-macdOran, 0, macdTamV), macdZayifliyor ? 0.4 : 0.0)
+    float fMom   = olcekle(-momOran, 0, momTamV)
+    float fHacim = kirmiziMum ? olcekle(hacimKat, 1.0, hacimTamV) : 0.0
+    float fFiyat = emaAltinda ? 1.0 : 0.0
+    float toplamAgirlik = aTrend + aAdx + aRsi + aMacd + aHacim + aMom + aFiyat
+    float puan = aTrend * fTrend + aAdx * fAdx + aRsi * fRsi + aMacd * fMacd + aHacim * fHacim + aMom * fMom + aFiyat * fFiyat
+    toplamAgirlik > 0 ? puan / toplamAgirlik * 100 : 0.0
+
+alimSkor = alimSkoruHesapla(trendYukari, adxDeger, diArti, diEksi, adxEsik, rsiDeger, rsiTamSeviye, rsiAsiriAlim, macdAtr, macdTamOran, momentumAtr, momTamOran, hacimOrani, hacimTamOran, close > emaYavas, agirlikTrend, agirlikAdx, agirlikRsi, agirlikMacd, agirlikHacim, agirlikMomentum, agirlikFiyat)
+
+satSkor = satSkoruHesapla(satStYon > 0, satAdx, satDiArti, satDiArtiDusuyor, satDiEksi, satAdxEsik, satRsi, satRsiTepedenDondu, satMacdAtr, satMacdGeriliyor, satMacdTamOran, satMomAtr, satMomTamOran, satHacimOrani, satHacimTamOran, close < open, close < satEmaYavas, satAgirlikTrend, satAgirlikAdx, satAgirlikRsi, satAgirlikMacd, satAgirlikHacim, satAgirlikMom, satAgirlikFiyat)
+
+// ═══════════════════════════════════════════════════════════════════════
+// 4) SİNYAL
+// ═══════════════════════════════════════════════════════════════════════
+onay      = repaintKoruma ? barstate.isconfirmed : true
+alimTetik = ta.crossover(emaHizli, emaYavas)
+satTetik  = ta.crossunder(satEmaHizli, satEmaYavas)
+alimHam   = alimTetik and alimSkor >= minSkor and onay
+satHam    = satTetik and satSkor >= satMinSkor and onay
+
+// Durum makinesinin parametreleri (Sat script'inde aynı adlarla kendi ayarlarından gelir)
+durumSatGucluEsik = satGucluSkor
+durumKarAlKismi   = satKarAlModu == "Kısmi sat"
+durumStopAktif    = satStopAktif
+durumStopCarpani  = satStopCarpani
+durumStopAtr      = stopAtr
+
+// ─── Pozisyon durum makinesi (iki script'te birebir aynı) ───
+var bool  pozisyonda   = false
+var float alisFiyati   = na
+var float alisAtr      = na
+var bool  karAlYapildi = false
+
+bool  yeniAlim      = false
+bool  yeniSat       = false
+bool  yeniKarAl     = false
+bool  yeniStop      = false
+float cikisKarZarar = na
+
+if pozisyonda
+    float stopSeviye = alisFiyati - durumStopCarpani * alisAtr
+    if durumStopAktif and onay and close < stopSeviye
+        yeniStop := true
+    else if satHam
+        if satSkor >= durumSatGucluEsik
+            yeniSat := true
+        else if not durumKarAlKismi
+            yeniKarAl := true
+        else if not karAlYapildi
+            yeniKarAl    := true
+            karAlYapildi := true
+    if yeniStop or yeniSat or (yeniKarAl and not durumKarAlKismi)
+        cikisKarZarar := (close - alisFiyati) / alisFiyati * 100
+        pozisyonda    := false
+        alisFiyati    := na
+        alisAtr       := na
+        karAlYapildi  := false
+
+if alimHam and not pozisyonda
+    yeniAlim     := true
+    pozisyonda   := true
+    alisFiyati   := close
+    alisAtr      := durumStopAtr
+    karAlYapildi := false
+
+aktifStop     = pozisyonda and durumStopAktif ? alisFiyati - durumStopCarpani * alisAtr : na
+karZararYuzde = pozisyonda ? (close - alisFiyati) / alisFiyati * 100 : na
+
+// ─── Bu script'in gösterdiği sinyal ───
+alimSinyal = tekrarEngeli ? yeniAlim : alimHam
+alimGuclu  = alimSinyal and alimSkor >= gucluSkor
+alimOrta   = alimSinyal and not alimGuclu
+
+var string sonSinyal    = "Yok"
+var int    sonSinyalBar = na
+if alimSinyal
+    sonSinyal    := alimGuclu ? "ALIM · Güçlü" : "ALIM · Orta"
+    sonSinyalBar := bar_index
+
+// ═══════════════════════════════════════════════════════════════════════
+// 5) GÖRSEL
+// ═══════════════════════════════════════════════════════════════════════
+plot(emaHizli, "Hızlı EMA", color=renkEmaHizli, linewidth=2)
+plot(emaYavas, "Yavaş EMA", color=renkEmaYavas, linewidth=2)
+
+plotshape(alimGuclu, title="Güçlü Alım", style=shape.triangleup, location=location.belowbar, color=renkGuclu, size=size.small)
+plotshape(alimOrta, title="Zayıf/Orta Alım", style=shape.triangleup, location=location.belowbar, color=renkOrta, size=size.small)
+
+if alimSinyal and etiketGoster
+    label.new(bar_index, low - atrNorm * etiketMesafe, "ALIM\nSkor: " + str.tostring(math.round(alimSkor)), style=label.style_label_up, color=alimGuclu ? renkGuclu : renkOrta, textcolor=color.white, size=size.small)
+
+// Yüzdeyi işaretli metne çevirir (+3.25% / -1.8%)
+yuzdeMetni(float deger) =>
+    na(deger) ? "—" : (deger >= 0 ? "+" : "") + str.tostring(deger, "#.##") + "%"
+
+// Tablo satırı yardımcısı: solda başlık, sağda değer
+hucre(table tablo, int satir, string baslik, string deger, color degerRengi) =>
+    table.cell(tablo, 0, satir, baslik, text_color=color.silver, text_size=size.small, text_halign=text.align_left)
+    table.cell(tablo, 1, satir, deger, text_color=degerRengi, text_size=size.small, text_halign=text.align_right)
+
+var table bilgiTablosu = table.new(position.top_right, 2, 10, bgcolor=color.new(color.black, 25), border_color=color.new(color.gray, 70), border_width=1)
+
+if tabloGoster and barstate.islast
+    float anlikSkor = nz(alimSkor)
+    color skorRengi = anlikSkor >= gucluSkor ? renkGuclu : anlikSkor >= minSkor ? renkOrta : color.gray
+    string sonSinyalMetni = na(sonSinyalBar) ? "Yok" : sonSinyal + " · " + str.tostring(bar_index - sonSinyalBar) + " mum önce"
+    string stopMetni = pozisyonda ? (durumStopAktif ? str.tostring(aktifStop, format.mintick) : "Kapalı") : "—"
+    hucre(bilgiTablosu, 0, "Bluetsman", "ALIM", renkGuclu)
+    hucre(bilgiTablosu, 1, "Trend", trendYukari ? "Yükseliş ▲" : "Düşüş ▼", trendYukari ? renkGuclu : color.red)
+    hucre(bilgiTablosu, 2, "ADX", str.tostring(adxDeger, "#.0") + (diArti > diEksi ? "  +DI" : "  −DI"), adxDeger > adxEsik ? color.white : color.gray)
+    hucre(bilgiTablosu, 3, "RSI", str.tostring(rsiDeger, "#.0"), color.white)
+    hucre(bilgiTablosu, 4, "Anlık skor", str.tostring(math.round(anlikSkor)) + " / 100", skorRengi)
+    hucre(bilgiTablosu, 5, "Son sinyal", sonSinyalMetni, color.white)
+    hucre(bilgiTablosu, 6, "Pozisyon", pozisyonda ? "Pozisyonda" : "Boşta", pozisyonda ? renkGuclu : color.gray)
+    hucre(bilgiTablosu, 7, "Alış fiyatı", pozisyonda ? str.tostring(alisFiyati, format.mintick) : "—", color.white)
+    hucre(bilgiTablosu, 8, "Stop seviyesi", stopMetni, color.purple)
+    hucre(bilgiTablosu, 9, "Kâr / Zarar", yuzdeMetni(karZararYuzde), nz(karZararYuzde) >= 0 ? color.green : color.red)
+
+// ═══════════════════════════════════════════════════════════════════════
+// 6) ALARM
+// ═══════════════════════════════════════════════════════════════════════
+alertcondition(alimSinyal, title="Bluetsman Alım Sinyali", message="Bluetsman ALIM sinyali: {{ticker}} - Fiyat: {{close}}")
+alertcondition(alimGuclu, title="Bluetsman Güçlü Alım Sinyali", message="Bluetsman GÜÇLÜ ALIM sinyali: {{ticker}} - Fiyat: {{close}}")
