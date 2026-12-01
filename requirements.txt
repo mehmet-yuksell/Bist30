@@ -1,4 +1,4 @@
-# Uygulama bağımlılıkları (pip freeze ile sabitlendi). Geliştirme araçları: requirements-dev.txt
+# Uygulama bağımlılıkları (pip freeze ile sabitlendi; Bluetsman v2). Geliştirme araçları: requirements-dev.txt
 # Son yeniden kurulum: 2026-11-28 (Satım 1.2 hacmi + 2000'den geçmiş, 2 Gün Sonra Sinyal Verebilir; eski modül önbelleğini temizlemek için)
 altair==6.3.0
 anyio==4.15.1
