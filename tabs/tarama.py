@@ -13,8 +13,10 @@ import streamlit as st
 
 import bluetsman
 import feed
+import karne
 import market
 import panel_veri as pv
+import tahmin
 from config import BIST100_TICKERS
 from data import DataFetchError
 from ui import theme as t
@@ -39,17 +41,20 @@ from ui_text import (
     AL_NONE,
     AL_TITLE,
     BL_ITEM_LABELS,
-    GA_BADGE,
-    GA_CAPTION,
-    GA_CONDITIONS,
-    GA_HISTORY,
-    GA_NEAR,
-    GA_NEAR_BADGE,
-    GA_NONE,
-    GA_OTHERS,
-    GA_PAST,
-    GA_SINCE,
-    GA_TITLE,
+    DA_CAPTION,
+    DA_CONFIRM,
+    DA_CONFIRM_NEAR,
+    DA_CONFIRM_OLD,
+    DA_CONFIRM_OPEN,
+    DA_CONFIRM_WAIT,
+    DA_FROM_HIGH,
+    DA_HISTORY,
+    DA_NONE,
+    DA_RISK,
+    DA_RISK_BADGE,
+    DA_RISK_VALUE,
+    DA_SCORE,
+    DA_TITLE,
     IG_BADGE,
     IG_CAPTION,
     IG_HISTORY,
@@ -59,6 +64,24 @@ from ui_text import (
     KF_CAPTION,
     KF_NONE,
     KF_TITLE,
+    KN_AVG,
+    KN_CAPTION,
+    KN_COUNT,
+    KN_COUNT_SUB,
+    KN_EMPTY,
+    KN_EMPTY_BODY,
+    KN_ERROR,
+    KN_EXIT,
+    KN_FEW,
+    KN_LAST,
+    KN_LOSS,
+    KN_MARKET_SUB,
+    KN_META_DONE,
+    KN_META_OPEN,
+    KN_NOTE,
+    KN_TITLE,
+    KN_UP,
+    KN_WAITING,
     LIVE_CLOSED,
     LIVE_HISTORY_MISSING,
     LIVE_LAST_DATA,
@@ -71,6 +94,8 @@ from ui_text import (
     LIVE_SETTLING_NOTE,
     LIVE_STALE,
     LIVE_UPDATED,
+    RISK_GROUP,
+    RISK_LABEL,
     SIGNAL_ADX,
     SIGNAL_SELL_SCORE,
     SIGNAL_SELL_SCORE_VALUE,
@@ -97,6 +122,7 @@ from ui_text import (
     TR_COL_CHANGE,
     TR_COL_COMPANY,
     TR_COL_PRICE,
+    TR_COL_RISK,
     TR_COL_RSI,
     TR_COL_SCORE,
     TR_COL_SELL,
@@ -139,8 +165,8 @@ from ui_text import (
 SIGNAL_LOOKBACK = 10  # tablo ve "son 10 gün/hafta" için
 RECENT_BARS = 5       # kısa vade fırsatları ve son satış sinyalleri
 NO_SIGNAL = "—"
-GA_HORIZON = 10       # günün adayının geçmiş başarısı: kaç işlem günü sonra
-GA_OTHERS_MAX = 4     # günün adayının altında gösterilen diğer adaylar
+KARNE_SATIR = 15      # karnede listelenen son adaylar (3 işlem günü)
+RISK_RENGI = {"dusuk": t.UP, "orta": t.TEXT_2, "yuksek": t.WARN, "cok_yuksek": t.DOWN_TEXT}
 VADELER = (pv.KISA, pv.ORTA)
 SELL_STYLE = {"stop": (t.STOP, "down"), "sat": (t.DOWN_TEXT, "down"), "kar_al": (t.WARN, "warn")}
 
@@ -181,12 +207,20 @@ def _vade_tarama(ticker: str, name: str, sonuc: pd.DataFrame, price: float, chan
     return out
 
 
+@st.cache_data(ttl=timedelta(minutes=30), show_spinner=False)
+def _karne_kaydi() -> tuple[str, pd.DataFrame | None]:
+    kayit = karne.indir()
+    if kayit is None:
+        return "yok", None
+    return f"{len(kayit)}|{kayit['tarih'].max() if len(kayit) else ''}", kayit
+
+
 @st.cache_data(max_entries=3, show_spinner=False)
-def _scan(data_key: str, _histories: dict) -> dict:
+def _scan(data_key: str, _histories: dict, kayit_key: str, _kayit: pd.DataFrame | None) -> dict:
     """Her hisse için iki vadenin Bluetsman v2 sonucunu hesaplar; yalnızca ekran özetlerini döndürür.
 
-    data_key verinin çekildiği an olduğundan aynı veri için hesap bir kez yapılır
-    (`_histories` önbellek anahtarına katılmaz).
+    data_key verinin çekildiği an, kayit_key karne kaydının son hali olduğundan aynı veri için hesap bir
+    kez yapılır (alt çizgili argümanlar önbellek anahtarına katılmaz). _kayit None: karneye ulaşılamadı.
     """
     rows = []
     listeler = {v: {"alim": [], "satis": [], "satis_yakin": [], "firsat": []} for v in VADELER}
@@ -257,16 +291,20 @@ def _scan(data_key: str, _histories: dict) -> dict:
         liste["satis"].sort(key=lambda s: (oncelik.index(s["tur"]), -s["skor"]))
         liste["satis_yakin"].sort(key=lambda s: (s["once"], oncelik.index(s["tur"]), -s["skor"]))
         liste["firsat"].sort(key=lambda s: (s["once"], -s["skor"]))
-    # Son 3 günde tam aday yoksa yakın adaylar: her gün en az bir hisse gösterilir.
-    bulunan = pv.gunun_adaylari(gunluk_sonuclar) or pv.yakin_adaylar(gunluk_sonuclar)
-    adaylar = [{**temeller[a["kod"]], **a} for a in bulunan]
+    gun = tahmin.tablo(gunluk_sonuclar)
+    adaylar = [{**temeller[kod], "risk": float(a["risk"]), "zirve_20": float(a["zirve_20"]), "skor": float(a["alim_skoru"]),
+                "teyit": tahmin.teyit(gunluk_sonuclar[kod])} for kod, a in tahmin.adaylar(gun).iterrows()]
+    for row in rows:
+        kod = row[TR_COL_TICKER]
+        row[TR_COL_RISK] = round(float(gun.at[kod, "risk"]) * 100, 1) if kod in gun.index else None
     for liste in (*tetikler.values(), *eksikler.values()):
         liste.sort(key=lambda s: s["fiyat"] / s["price"])
     for liste in ikiler.values():
         liste.sort(key=lambda s: s["fiyat2"] / s["price"])
     return {"rows": pd.DataFrame(rows), "listeler": listeler, "last_date": last_date, "last_week": last_week,
             "tetikler": tetikler, "eksikler": eksikler, "ikiler": ikiler,
-            "adaylar": adaylar, "aday_gecmisi": pv.aday_gecmisi(gunluk_sonuclar, GA_HORIZON)}
+            "adaylar": adaylar,
+            "karne": None if _kayit is None else karne.degerlendir(_kayit, gunluk_sonuclar)}
 
 
 # ---------------------------------------------------------------------------
@@ -352,54 +390,82 @@ def _tetik_kartlari(liste: list[dict]) -> None:
     ])
 
 
-def _uzaklik(oran: float | None) -> str:
-    """Kesişim için gereken artış: "%1,8"; bugünkü fiyat zaten yetiyorsa "fiyat yeter"; uzaksa "—"."""
-    if oran is None:
-        return "—"
-    return "fiyat yeter" if oran < 0.0005 else fmt_pct(oran * 100, signed=False)
+def _risk_metni(risk: float) -> str:
+    return fmt_pct(risk * 100, 0, signed=False)
 
 
-def _render_aday(scan: dict, provisional: bool) -> None:
-    """Günün adayı (yalnızca günlük vade): pozisyonu boş, kesişime en fazla %3 uzak ve skoru 70+ olan en
-    yüksek skorlu hisse; altında diğer adaylar ve kuralın geçmişteki gerçek sonucu."""
-    section_title(GA_TITLE, GA_CAPTION)
-    adaylar = scan["adaylar"]
-    if not adaylar:
-        callout("empty", GA_NONE, None)
+def _teyit_metni(teyit: dict) -> str:
+    if teyit["durum"] == "alim":
+        when = VADE_ONCE[pv.KISA].format(days=teyit["once"]).lower() if teyit["once"] else VADE_BUGUN[pv.KISA].lower()
+        return DA_CONFIRM_OPEN.format(when=when)
+    if teyit["durum"] == "yakin":
+        return DA_CONFIRM_NEAR.format(pct=fmt_pct(teyit["uzaklik"] * 100, 1, signed=False))
+    return DA_CONFIRM_OLD if teyit["durum"] == "eski" else DA_CONFIRM_WAIT
+
+
+def _render_adaylar(scan: dict, provisional: bool) -> None:
+    """Düşükte ve Sağlam Adaylar (yalnızca günlük vade): tahmin.adaylar kuralı, düşüş riski ve geçmiş sonucu."""
+    section_title(DA_TITLE, DA_CAPTION)
+    if not scan["adaylar"]:
+        callout("empty", DA_NONE, None)
     else:
-        a = adaylar[0]
-        gecmis = a["once"] > 0
-        yakin = a.get("yakin", False)
-        if yakin:
-            st.caption(GA_NEAR)
-        elif gecmis:
-            st.caption(GA_PAST.format(when=VADE_ONCE[pv.KISA].format(days=a["once"])))
-        rozet = VADE_ONCE[pv.KISA].format(days=a["once"]) if gecmis else (TS_PROVISIONAL_BADGE if provisional else None)
-        ad = GA_NEAR_BADGE if yakin else GA_BADGE
-        satirlar = [(GA_SINCE, f"{fmt_num(a['fiyat'], 2)} → {fmt_pct(a['degisim'])}")] if gecmis else []
-        signal_cards([{
-            "ticker": a["ticker"], "name": a["name"], "score": a["skor"],
-            "price": fmt_num(a["price"], 2), "change": a["change"],
-            "badge": f"{ad} · {rozet}" if rozet else ad, "badge_tone": "warn" if yakin else "accent",
-            "rows": satirlar + [
-                (GA_CONDITIONS, _uzaklik(a["uzaklik"])),
-                (TS_RSI, fmt_num(a["rsi"], 1)),
-                (TS_VOLUME, TS_VOLUME_VALUE.format(ratio=fmt_num(a["volume_ratio"], 2))),
-                (SIGNAL_ADX, fmt_num(a["adx"], 1)),
-            ],
-        }])
-        digerleri = adaylar[1:1 + GA_OTHERS_MAX]
-        if digerleri:
-            st.caption(GA_OTHERS)
-            tagged_list([
-                {"ticker": d["ticker"], "name": d["name"], "change": d["change"], "tags": [],
-                 "meta": f"skor {d['skor']:.0f} · kesişime {_uzaklik(d['uzaklik'])} · {fmt_num(d['price'], 2)}"}
-                for d in digerleri
-            ])
-    g = scan["aday_gecmisi"]
-    if g["secim"]:
-        st.caption(GA_HISTORY.format(n=g["secim"], h=GA_HORIZON, pct=fmt_num(g["arti_pct"], 0),
-                                     avg=fmt_pct(g["ortalama"])))
+        kartlar = []
+        for a in scan["adaylar"]:
+            grup = tahmin.risk_grubu(a["risk"])
+            kartlar.append({
+                "ticker": a["ticker"], "name": a["name"], "score": a["risk"] * 100, "score_text": DA_RISK_BADGE.format(pct=_risk_metni(a["risk"])),
+                "bar": min(a["risk"] / 0.25, 1), "color": RISK_RENGI[grup],
+                "price": fmt_num(a["price"], 2), "change": a["change"],
+                "badge": TS_PROVISIONAL_BADGE if provisional else None,
+                "rows": [
+                    (DA_RISK, DA_RISK_VALUE.format(pct=_risk_metni(a["risk"]), grup=RISK_GROUP[grup])),
+                    (DA_FROM_HIGH, fmt_pct((a["zirve_20"] - 1) * 100, 1)),
+                    (DA_CONFIRM, _teyit_metni(a["teyit"])),
+                    (DA_SCORE, f"{fmt_num(a['skor'], 0)} / 100"),
+                ],
+            })
+        signal_cards(kartlar)
+    g, r = tahmin.GECMIS_SONUC["aday"], tahmin.GECMIS_SONUC["rastgele"]
+
+    st.caption(DA_HISTORY.format(n=fmt_num(g["n"], 0), arti=fmt_num(g["arti"], 1), kayip=fmt_num(g["buyuk_kayip"], 1),
+                                 r_arti=fmt_num(r["arti"], 1), r_kayip=fmt_num(r["buyuk_kayip"], 1)))
+
+
+def _render_karne(sonuc: dict | None) -> None:
+    """Canlı karne: kaydedilmiş adayların gerçek sonuçları, aynı günlerin BIST 100 ortalamasıyla."""
+    section_title(KN_TITLE, KN_CAPTION)
+    if sonuc is None:
+        callout("info", None, KN_ERROR)
+        return
+    satirlar, o = sonuc["satirlar"], sonuc["ozet"]
+    if not satirlar:
+        callout("empty", KN_EMPTY, KN_EMPTY_BODY)
+        return
+    if o is None:
+        st.caption(KN_WAITING.format(date=fmt_date(sonuc["ilk"]), n=len(satirlar)))
+    else:
+        def kiyas(v: float, signed: bool = False) -> str:
+            return KN_MARKET_SUB.format(value=fmt_pct(v, 1, signed=signed))
+
+        stat_strip([
+            metric_html(KN_COUNT, str(o["n"]), sub=KN_COUNT_SUB.format(gun=o["gun"])),
+            metric_html(KN_UP, fmt_pct(o["arti"], 1, signed=False), sub=kiyas(o["piyasa_arti"])),
+            metric_html(KN_LOSS, fmt_pct(o["buyuk_kayip"], 1, signed=False), sub=kiyas(o["piyasa_buyuk_kayip"])),
+            metric_html(KN_AVG, fmt_pct(o["ortalama"], 1), sub=kiyas(o["piyasa_ortalama"], signed=True)),
+        ])
+        if o["n"] < karne.ANLAMLI_SAYI:
+            st.caption(KN_FEW.format(n=o["n"], min=karne.ANLAMLI_SAYI))
+    st.caption(KN_LAST)
+    liste = []
+    for s in satirlar[:KARNE_SATIR]:
+        ortak = {"date": fmt_date(s["tarih"]), "price": fmt_num(s["fiyat"], 2), "risk": _risk_metni(s["risk"])}
+        meta = (KN_META_OPEN.format(**ortak, gun=s["gecen"]) if pd.isna(s["sonuc"])
+                else KN_META_DONE.format(**ortak, sonuc=fmt_pct(s["sonuc"] * 100, 1)))
+        liste.append({"ticker": s["kod"], "name": BIST100_TICKERS.get(s["kod"], s["kod"]), "meta": meta,
+                      "tags": [(KN_EXIT.format(ad=s["cikis"]["ad"]), SELL_STYLE[s["cikis"]["tur"]][1])] if s["cikis"] else [],
+                      "change": None if pd.isna(s["simdi"]) else s["simdi"] * 100})
+    tagged_list(liste)
+    st.caption(KN_NOTE)
 
 
 def _render_alim(liste: dict, vade: str, provisional: bool) -> None:
@@ -497,15 +563,22 @@ def _style_table(df: pd.DataFrame):
         kar_al = isinstance(value, str) and value.startswith("KAR AL")
         return signal_color(t.ACCENT_TEXT if kar_al else t.DOWN_TEXT)(value)
 
+    def risk_color(value):
+        if pd.isna(value):
+            return f"color: {t.TEXT_3}"
+        return f"color: {RISK_RENGI[tahmin.risk_grubu(value / 100)]}; font-weight: 600"
+
     return (
         df.style
         .format({
             TR_COL_PRICE: lambda v: fmt_num(v, 2),
             TR_COL_CHANGE: lambda v: f"{arrow(v)} {fmt_pct(v)}",
+            TR_COL_RISK: lambda v: "—" if pd.isna(v) else fmt_pct(v, 0, signed=False),
             TR_COL_RSI: lambda v: fmt_num(v, 1),
             TR_COL_VOLUME: lambda v: fmt_num(v, 2),
         })
         .map(change_color, subset=[TR_COL_CHANGE])
+        .map(risk_color, subset=[TR_COL_RISK])
         .map(signal_color(t.ACCENT_TEXT), subset=[_col(TR_COL_BUY, v) for v in VADELER])
         .map(sell_color, subset=[_col(TR_COL_SELL, v) for v in VADELER])
     )
@@ -592,7 +665,7 @@ def _render_results(table_df: pd.DataFrame, device: str, vade: str) -> None:
     columns = [TR_COL_TICKER, TR_COL_COMPANY, TR_COL_PRICE, TR_COL_CHANGE]
     for v in VADELER:
         columns += [_col(TR_COL_SCORE, v), _col(TR_COL_BUY, v), _col(TR_COL_SELL, v)]
-    columns += [TR_COL_RSI, TR_COL_VOLUME]
+    columns += [TR_COL_RISK, TR_COL_RSI, TR_COL_VOLUME]
     progress = {"min_value": 0, "max_value": 100, "format": "%d", "width": "small"}
     st.caption(TR_TABLE_HINT)
     sayac = "tr_table_n"
@@ -611,6 +684,7 @@ def _render_results(table_df: pd.DataFrame, device: str, vade: str) -> None:
             TR_COL_CHANGE: st.column_config.NumberColumn(TR_COL_CHANGE),
             **{_col(TR_COL_SCORE, v): st.column_config.ProgressColumn(_col(TR_COL_SCORE, v), **progress)
                for v in VADELER},
+            TR_COL_RISK: st.column_config.NumberColumn(TR_COL_RISK, width="small", help=RISK_LABEL),
             TR_COL_RSI: st.column_config.NumberColumn(TR_COL_RSI, width="small"),
             TR_COL_VOLUME: st.column_config.NumberColumn(TR_COL_VOLUME, width="small"),
         },
@@ -638,7 +712,8 @@ def render(device: str, ctx: dict) -> None:
         loading.empty()
         error_state(str(exc), key="tr_retry")
         return
-    scan = _scan(data.key, data.data)
+    kayit_key, kayit = _karne_kaydi()
+    scan = _scan(data.key, data.data, kayit_key, kayit)
     loading.empty()
 
     table_df, last_date = scan["rows"], scan["last_date"]
@@ -663,8 +738,9 @@ def render(device: str, ctx: dict) -> None:
 
     liste = scan["listeler"][vade]
     if vade == pv.KISA:
+        _render_adaylar(scan, provisional)
+        _render_karne(scan["karne"])
         _render_tetik(scan, gun_kesin_degil)
-        _render_aday(scan, provisional)
     _render_alim(liste, vade, provisional)
     _render_satis(liste, vade, provisional)
     _render_firsat(liste, vade)

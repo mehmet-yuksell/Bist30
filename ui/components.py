@@ -381,7 +381,8 @@ def signal_cards(cards: list[dict]) -> None:
     """Bugünün sinyal kartları.
 
     Her kart: ticker, name, score, price, change (%), badge (str | None), rows [(etiket, değer)],
-    isteğe bağlı color (skor rengi; verilmezse alım skoru renk eşikleri) ve badge_tone.
+    isteğe bağlı color (skor rengi; verilmezse alım skoru renk eşikleri), badge_tone, score_text (skor yerine
+    yazılacak metin) ve bar (çubuğun doluluğu 0-1; verilmezse skor / 100).
     """
     html_cards = []
     for card in cards:
@@ -396,10 +397,10 @@ def signal_cards(cards: list[dict]) -> None:
             '<div class="ui-signal-card-top">'
             f'<div class="ui-signal-card-id"><div class="ui-list-ticker">{ticker_link(card["ticker"])} {badge_html}</div>'
             f'<div class="ui-list-name">{escape(card["name"])}</div></div>'
-            f'<div class="ui-signal-card-score num" style="color:{color}">{card["score"]:.0f}</div></div>'
+            f'<div class="ui-signal-card-score num" style="color:{color}">{escape(card.get("score_text") or f"{card['score']:.0f}")}</div></div>'
             f'<div class="ui-signal-card-price"><span class="num">{escape(card["price"])}</span>'
             f"{change_badge(card['change'])}</div>"
-            f"{_bar(card['score'] / 100, color)}{kv}</article>"
+            f"{_bar(card.get('bar', card['score'] / 100), color)}{kv}</article>"
         )
     render(f'<div class="ui-signal-cards" role="list">{"".join(html_cards)}</div>')
 

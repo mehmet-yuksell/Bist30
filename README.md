@@ -79,13 +79,21 @@ Hisse Detay sekmesinin içinde, üç basit teknik sinyalin **geçmiş performans
   de görünür.
 - Tarama ve Takip Listem tablolarında bir hücreye tıklayınca hisse Hisse Detay'da açılır; telefon listesi ve
   kartlardaki hisse kodları da Hisse Detay'a götüren bağlantıdır.
-- **Günün Adayı** (günlük vade): pozisyonu boş, EMA 13'ün EMA 34'ü kesmesi için gereken kapanış en fazla
-  %3 yukarıda olan ve alım skoru 70 ya da üstü hisselerden en yüksek skorlusu ("sinyale en yakın güçlü
-  hisse"); diğer adaylar altında, kesişime uzaklıklarıyla listelenir. Alım sinyali seyrek çıktığı için
-  eklendi. Bugün aday yoksa son 3 işlem gününün adayı, o günden bu yana değişimle gösterilir; o günlerde de
-  yoksa pozisyonu boş ve kesişime en fazla %5 uzak hisselerden skoru en yüksek olan "Yakın aday" olarak
-  gösterilir. Kartın altında kuralın son 2 yıldaki gerçek sonucu her gün yeniden hesaplanır (ertesi gün
-  açılıştan 10 işlem günü sonraki kapanış); yüksek olasılıklı bir fırsat olarak sunulmaz.
+- **Düşükte ve Sağlam Adaylar** (günlük vade, `tahmin.py`): bugün %4'ten az yükselmiş, EMA 20'nin en fazla 0,5 ATR
+  üstünde ve 20 günlük zirvesinin en az %3 altında olan hisselerden en yüksek puanlı 5'i. Puan BIST 100 içi
+  sıralardan oluşur: düşük 20 günlük oynaklık + düşük en büyük günlük sıçrama + yıllık zirveye yakınlık + yarım
+  ağırlıkla Bluetsman alım skoru. EMA kesişimi şart değildir; son 10 günde alım sinyali geldiyse "teyit" yazar.
+  2015-2026'da (her gün en likit 100 hisse, ertesi açılış alış, 10 işlem günü, %0,4 maliyet) adayların %49,9'u artıda
+  kapandı, %5,5'i %10'dan fazla düştü; rastgele hissede %48,3 ve %10,7. **Daha yüksek getiri sağladığı kanıtlı
+  değildir**, büyük kayıpları azaltır.
+- **Düşüş riski:** hissenin 10 işlem günü içinde %10+ düşme ihtimali. On fiyat/oynaklık/hacim özelliğiyle lojistik
+  regresyon; her yıl yalnızca önceki yıllarla eğitilerek 2018-2026'da sınandı, gösterilen yüzde geçmişte gerçekleşen
+  orandır. Aday kartlarında, tabloda ve Hisse Detay'da (tüm hisseler) yer alır. Yükseliş tahmini yoktur: denenen
+  modeller yönü yazı turadan anlamlı ölçüde iyi bilemedi.
+- **Canlı Karne** (`karne.py`): adaylar her iş günü kapanıştan sonra GitHub Actions ile (`karne.yml`,
+  `tools/aday_kaydet.py`) deponun `karne` dalındaki `aday_karnesi.csv` dosyasına eklenir ve sonradan değiştirilmez.
+  Panel 10 işlem günü sonraki sonuçları aynı günlerin BIST 100 ortalamasıyla karşılaştırır ve Satım göstergesinin
+  STOP/SAT kuralları tetiklenen adaylara çıkış uyarısı koyar.
 - **Bugünün Alım Sinyalleri:** son mumda alım sinyali veren hisseler, skora göre kartlar halinde
   (skor, fiyat, günlük değişim, RSI, hacim katı, ADX)
 - **Bugünün Satış Sinyalleri:** son mumda STOP (mor), SAT (kırmızı) ya da KAR AL (turuncu) sinyali veren
@@ -207,6 +215,8 @@ feed.py             Piyasa saatine göre güncel veri, son başarılı veriye d�
 indicators.py       SMA, EMA, RSI (Wilder), MACD, Bollinger Bantları — sıfırdan
 bluetsman.py        Bluetsman v2 (Pine) aktarımı: skorlar, sinyaller, pozisyon durum makinesi
 panel_veri.py       Fiyat girdisi (bölünme onarımı), haftalık mumlar, iki vadenin sinyal listeleri
+tahmin.py           Düşüş riski modeli ve Düşükte ve Sağlam Adaylar kuralı
+karne.py            Canlı karne: kaydedilen adayların sonuçları
 takip.py            Takip listesi modeli, satırlar ve karar özeti kuralları
 signals.py          Gösterge değerlerinden tarafsız Türkçe gözlem metinleri
 backtest.py         Sinyal Karnesi: look-ahead içermeyen basit backtest motoru
@@ -214,11 +224,12 @@ ui_text.py          Tüm arayüz metinleri (tek merkezden yönetim)
 data/bist_all.csv   KAP kaynaklı şirket listesi + Yahoo'da güncel verisi olup olmadığı (yahoo_data)
 tools/
   update_yahoo_coverage.py  bist_all.csv'deki yahoo_data işaretlerini yeniden hesaplar
+  aday_kaydet.py            Günün adaylarını karne dosyasına ekler (her akşam GitHub Actions çalıştırır)
   check_bist100.py          config'teki BIST 100 listesini Borsa İstanbul'un güncel dosyasıyla karşılaştırır
 pine/               Bluetsman v2 Pine kaynak kodları (TradingView'a yapıştırılır; panel bunların karşılığıdır)
 tests/              pytest testleri
 docs/               Ekran görüntüleri
-.github/workflows/  ci.yml (testler)
+.github/workflows/  ci.yml (testler), karne.yml (günlük aday kaydı)
 ```
 
 ## Mobil uyumluluk
@@ -274,6 +285,8 @@ ile sıfırdan yazılmıştır.
 - **Sinyaller nadirdir.** Alım için EMA kesişimi ve skor ≥ 50 gerekir, pozisyon açıkken yeni alım çıkmaz;
   birçok günde BIST 100'de hiç sinyal oluşmaz. Skoru 50'nin altında kalan satış kesişimleri işaretlenmez.
 - **Stop sabittir.** STOP seviyesi alışta belirlenir ve sonra yükselmez (iz süren stop değildir).
+- **Araştırmada hayatta kalma yanlılığı var.** Borsadan çıkarılmış hisselerin verisi yok; gerçek sonuçlar ölçülenden
+  bir miktar kötü olabilir.
 - **BIST 100 listesi elle güncellenir.** Endeks bileşenleri üç ayda bir
   değişebilir; liste `config.py` içinde belirtilen tarihte doğrulanmıştır.
   `python tools/check_bist100.py` farkları gösterir.

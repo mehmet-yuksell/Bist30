@@ -448,31 +448,66 @@ BL_TRIGGER_MISSING = (
 )
 BL_TRIGGER_TWO = {False: "Sinyale 2 mum: 2 gün sonra kapanış ≥ {price} ({pct}, günde ≈ {daily} yükselişle).",
                   True: "Sinyale 2 mum: yarın kapanış ≥ {price} (şu andan {pct}, günde ≈ {daily} yükselişle)."}
-GA_TITLE = "Günün Adayı"
-GA_CAPTION = (
-    "Pozisyonu boş, EMA 13'ü EMA 34'e kesişim için gereken kapanış en fazla %3 yukarıda olan ve alım skoru "
-    "70 ya da üstü hisselerden en yüksek skorlusu: sinyale en yakın güçlü hisse. Alım sinyali seyrek olduğu "
-    "için her gün bakılacak bir aday verir."
+DA_TITLE = "Düşükte ve Sağlam Adaylar"
+DA_CAPTION = (
+    "Son 20 günün zirvesinden en az %3 aşağıda, bugün sıçramamış hisselerden en sakin ve yıllık zirvesine en yakın "
+    "5 tanesi; Bluetsman alım skoru da sıralamaya katılır. EMA kesişimi beklenmez, gelirse teyit sayılır. Büyük "
+    "düşüş riski daha az olanı seçer; yükseleceği anlamına gelmez."
 )
-GA_BADGE = "Günün adayı"
-GA_NONE = "Bugün gösterilecek aday yok"
-GA_OTHERS = "Diğer adaylar"
-GA_PAST = "Bugün koşulları sağlayan aday yok; aşağıdaki aday {when} seçildi (son 3 işlem günü içinde)."
-GA_SINCE = "Aday günü → şimdi"
-GA_NEAR = (
-    "Son 3 işlem gününde tam aday yok. Pozisyonu boş ve kesişime en fazla %5 uzak hisselerden skoru en "
-    "yüksek olan gösteriliyor."
+DA_NONE = "Bugün koşulları sağlayan hisse yok"
+DA_RISK = "10 günde %10+ düşme"
+DA_RISK_BADGE = "Risk {pct}"
+DA_RISK_VALUE = "{pct} · {grup}"
+DA_FROM_HIGH = "20 gün zirvesinden"
+DA_SCORE = "Bluetsman alım skoru"
+DA_CONFIRM = "Teyit"
+DA_CONFIRM_OPEN = "alım sinyali var ({when})"
+DA_CONFIRM_NEAR = "kesişime {pct}"
+DA_CONFIRM_OLD = "eski alım sürüyor"
+DA_CONFIRM_WAIT = "henüz yok"
+DA_HISTORY = (
+    "Geçmişte her 100 adaydan {arti} tanesi 10 işlem günü sonra artıda kapandı, {kayip} tanesi %10'dan fazla düştü; "
+    "aynı günlerde rastgele 100 hissede {r_arti} ve {r_kayip} (2015-2026, {n} seçim, maliyet düşülmüş). Fark "
+    "kazançta değil, büyük kaybın azlığında."
 )
-GA_NEAR_BADGE = "Yakın aday"
-GA_CONDITIONS = "Kesişime"
-GA_HISTORY = (
-    "Son 2 yılda bu kuralın her gün seçtiği aday ({n} seçim), ertesi gün açılıştan {h} işlem günü sonraki "
-    "kapanışa %{pct} oranında artıda kapandı; ortalama değişim {avg}."
+RISK_GROUP = {"dusuk": "düşük", "orta": "orta", "yuksek": "yüksek", "cok_yuksek": "çok yüksek"}
+RISK_TITLE = "Düşüş Riski"
+RISK_CAPTION = "Güncel fiyat, oynaklık ve hacimle hesaplanan tahmin; veri her yenilendiğinde değişir."
+RISK_LABEL = "10 işlem gününde %10+ düşme ihtimali"
+RISK_GROUP_LABEL = "Risk düzeyi"
+RISK_NOTE = (
+    "Benzer durumdaki hisselerin geçmişte ne sıklıkta %10'dan fazla düştüğünü gösterir (2018-2026). Yön tahmini "
+    "değildir: düşük riskli hisse de düşebilir, haber ve bilanço etkisini bilmez."
+)
+KN_TITLE = "Canlı Karne"
+KN_CAPTION = (
+    "Yukarıdaki adaylar her akşam kapanıştan sonra kaydedilir ve sonradan değiştirilmez. Kuralın gerçekten işe "
+    "yarayıp yaramadığı burada görülür."
+)
+KN_EMPTY = "Henüz kayıt yok"
+KN_EMPTY_BODY = "İlk adaylar kapanıştan sonraki akşam kaydında buraya eklenir; ilk sonuçlar 10 işlem günü sonra görünür."
+KN_ERROR = "Karne kayıtlarına şu an ulaşılamıyor; panelin geri kalanı etkilenmez."
+KN_WAITING = "{date} tarihinden beri {n} aday kaydedildi; hiçbiri henüz 10 işlem gününü doldurmadı."
+KN_COUNT = "Sonuçlanan aday"
+KN_COUNT_SUB = "{gun} işlem günü"
+KN_UP = "Artıda kapanan"
+KN_LOSS = "%10'dan fazla düşen"
+KN_AVG = "Ortalama sonuç"
+KN_MARKET_SUB = "BIST 100: {value}"
+KN_FEW = "Sonuç sayısı az ({n}); en az {min} aday sonuçlanmadan bu oranlara güvenmeyin."
+KN_LAST = "Son kaydedilen adaylar"
+KN_META_OPEN = "{date} · {price} · düşme riski {risk} · {gun}. gün"
+KN_META_DONE = "{date} · {price} · düşme riski {risk} · 10 gün sonucu {sonuc}"
+KN_EXIT = "Çıkış uyarısı: {ad}"
+KN_NOTE = (
+    "Yüzdeler aday günü kapanışından bugüne. Çıkış uyarısı, Satım göstergesinin STOP ve SAT kurallarının aday günü "
+    "alınmış gibi uygulanmasıdır; 10 günlük sonuç çıkış uyarısını hesaba katmaz."
 )
 SIGNAL_ADX = "ADX"
 SIGNAL_SELL_SCORE = "Satış skoru"
 SIGNAL_SELL_SCORE_VALUE = "{score} / 100"
 
+TR_COL_RISK = "Düşme riski"
 TR_COL_SCORE = "{v} skor"
 TR_TABLE_HINT = "Bir satıra tıklayınca o hisse Hisse Detay sekmesinde açılır."
 TR_COL_BUY = "{v} alım"

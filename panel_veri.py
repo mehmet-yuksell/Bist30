@@ -303,90 +303,12 @@ def eksik_kosullar(sonuc: pd.DataFrame) -> dict | None:
             "skor": float(sim["score"]), "eksik": eksik}
 
 
-# ---------------------------------------------------------------------------
-# Günün adayı (günlük): pozisyonu boş, kesişime yakın ve alım skoru yüksek hisseler
-# ---------------------------------------------------------------------------
-# Alım sinyali seyrek çıktığı için her gün bakılacak bir aday gösterilir. Kural (Mehmet'in seçimi,
-# 2026-12-01): pozisyon boşken EMA 13 henüz EMA 34'ün altında, kesişim için gereken kapanış en fazla
-# %3 yukarıda ve alım skoru en az 70. Kuralın geçmiş sonucu aday_gecmisi ile ölçülür.
-
-ADAY_MIN_SKOR = 70
-ADAY_MAX_UZAKLIK = 0.03
-YAKIN_MAX_UZAKLIK = TETIK_MAX_ARTIS
-
-
 def kesisim_uzakligi(sonuc: pd.DataFrame) -> pd.Series:
     """Her bar için: EMA 13, EMA 34'ün altındaysa kesişim için gereken kapanışın o barın kapanışından
     uzaklığı (oran, en az 0); EMA 13 üstteyse NaN."""
     a_h, a_y = 2 / (bluetsman.EMA_FAST + 1), 2 / (bluetsman.EMA_SLOW + 1)
     fiyat = ((1 - a_y) * sonuc["ema_slow"] - (1 - a_h) * sonuc["ema_fast"]) / (a_h - a_y)
     return (fiyat / sonuc["Close"] - 1).clip(lower=0).where(sonuc["ema_fast"] <= sonuc["ema_slow"])
-
-
-def aday_mi(sonuc: pd.DataFrame) -> pd.Series:
-    """Her bar için: pozisyon boş, kesişime en fazla %3 uzak ve alım skoru en az 70."""
-    bos = ~sonuc["pozisyonda"].astype(bool)
-    return bos & (kesisim_uzakligi(sonuc) <= ADAY_MAX_UZAKLIK) & (sonuc["score"] >= ADAY_MIN_SKOR)
-
-
-def gunun_adaylari(sonuclar: dict[str, pd.DataFrame], pencere: int = 3) -> list[dict]:
-    """En yeni adaylar, skora göre (yüksekten düşüğe). Son barda aday yoksa geriye doğru `pencere` bara
-    kadar bakılır; böylece en az `pencere` günde bir aday gösterilir.
-
-    Her biri: kod, skor, uzaklik (kesişim için gereken artış, oran), once (kaç bar önce), fiyat (aday günü
-    kapanışı), degisim (o günden son kapanışa %).
-    """
-    isaretler = {kod: aday_mi(s) for kod, s in sonuclar.items()}
-    for once in range(pencere):
-        adaylar = []
-        for kod, sonuc in sonuclar.items():
-            if len(sonuc) <= once or not bool(isaretler[kod].iloc[-1 - once]):
-                continue
-            satir = sonuc.iloc[-1 - once]
-            adaylar.append({
-                "kod": kod, "skor": float(satir["score"]), "once": once,
-                "uzaklik": float(kesisim_uzakligi(sonuc).iloc[-1 - once]),
-                "fiyat": float(satir["Close"]),
-                "degisim": (float(sonuc["Close"].iloc[-1]) / float(satir["Close"]) - 1) * 100,
-            })
-        if adaylar:
-            return sorted(adaylar, key=lambda a: a["skor"], reverse=True)
-    return []
-
-
-def yakin_adaylar(sonuclar: dict[str, pd.DataFrame]) -> list[dict]:
-    """Son 3 günde tam aday yoksa: bugün pozisyonu boş ve kesişime en fazla %5 uzak hisseler, skoru en
-    yüksek önce; böyle hisse yoksa pozisyonu boş tüm hisseler skora göre. Her biri gunun_adaylari ile aynı
-    alanlar (uzaklik kesişim uzaksa None) + yakin=True."""
-    satirlar = []
-    for kod, sonuc in sonuclar.items():
-        son = sonuc.iloc[-1]
-        if bool(son["pozisyonda"]):
-            continue
-        uzaklik = kesisim_uzakligi(sonuc).iloc[-1]
-        satirlar.append({
-            "kod": kod, "skor": float(son["score"]), "once": 0, "yakin": True,
-            "uzaklik": None if pd.isna(uzaklik) else float(uzaklik),
-            "fiyat": float(son["Close"]), "degisim": 0.0,
-        })
-    yakinlar = [s for s in satirlar if s["uzaklik"] is not None and s["uzaklik"] <= YAKIN_MAX_UZAKLIK]
-    return sorted(yakinlar or satirlar, key=lambda s: s["skor"], reverse=True)
-
-
-def aday_gecmisi(sonuclar: dict[str, pd.DataFrame], horizon: int = 10) -> dict:
-    """Kural geçmişte her gün en yüksek skorlu adayı seçseydi: ertesi gün açılıştan `horizon` bar
-    sonraki kapanışa getiri. Döner: secim (sonuçlanan gün sayısı), arti_pct (artıda kapananların %'si),
-    ortalama (%)."""
-    skor = pd.DataFrame({k: s["score"].where(aday_mi(s)) for k, s in sonuclar.items()})
-    acilis = pd.DataFrame({k: s["Open"] for k, s in sonuclar.items()}).reindex(skor.index)
-    kapanis = pd.DataFrame({k: s["Close"] for k, s in sonuclar.items()}).reindex(skor.index)
-    getiri = (kapanis.shift(-horizon) / acilis.shift(-1) - 1) * 100
-    secili = skor.notna().any(axis=1)
-    secim = skor[secili].fillna(-1).idxmax(axis=1)
-    sonuc = pd.Series([getiri.at[t, kod] for t, kod in secim.items()], index=secim.index, dtype=float).dropna()
-    if sonuc.empty:
-        return {"secim": 0, "arti_pct": None, "ortalama": None}
-    return {"secim": int(len(sonuc)), "arti_pct": float((sonuc > 0).mean() * 100), "ortalama": float(sonuc.mean())}
 
 
 def sinyal_gecmisi(sonuc: pd.DataFrame, horizon: int = 10) -> pd.DataFrame:

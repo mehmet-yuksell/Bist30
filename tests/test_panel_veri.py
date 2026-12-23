@@ -198,60 +198,6 @@ def test_candidate_distance_helper_matches_cross_price():
     assert pv.kesisim_uzakligi(ust).isna().all()
 
 
-def test_candidate_needs_closeness_score_and_free_position():
-    assert pv.aday_mi(_aday_sonuc([80.0, 69.0, 70.0])).tolist()[:3] == [True, False, True]
-    assert not pv.aday_mi(_aday_sonuc([90.0], uzaklik=0.04)).iloc[0]      # kesişime %3'ten uzak
-    assert not pv.aday_mi(_aday_sonuc([90.0], pozisyonda=True)).iloc[0]   # pozisyon zaten açık
-
-
-def test_todays_candidates_sorted_by_score():
-    son = {"A": _aday_sonuc([0] * 14 + [75.0]), "B": _aday_sonuc([0] * 14 + [88.0], uzaklik=0.01),
-           "C": _aday_sonuc([0] * 14 + [95.0], pozisyonda=True)}
-    adaylar = pv.gunun_adaylari(son)
-    assert [a["kod"] for a in adaylar] == ["B", "A"]
-    assert adaylar[0]["uzaklik"] == pytest.approx(0.01) and adaylar[0]["skor"] == 88.0 and adaylar[0]["once"] == 0
-
-
-def test_candidates_fall_back_to_recent_days():
-    # Son iki günde aday yok, 3. gün (2 bar önce) var: o günün adayı gösterilir
-    a = _aday_sonuc([0] * 12 + [82.0, 0, 0])
-    adaylar = pv.gunun_adaylari({"A": a})
-    assert adaylar[0]["once"] == 2 and adaylar[0]["skor"] == 82.0
-    assert adaylar[0]["degisim"] == pytest.approx((a["Close"].iloc[-1] / a["Close"].iloc[-3] - 1) * 100)
-    # Pencere dışındaysa (3 bar önce) aday yok
-    assert pv.gunun_adaylari({"A": _aday_sonuc([0] * 11 + [82.0, 0, 0, 0])}) == []
-
-
-def test_near_candidates_free_and_close_then_score():
-    adaylar = pv.yakin_adaylar({
-        "A": _aday_sonuc([40.0] * 15, uzaklik=0.045),
-        "B": _aday_sonuc([60.0] * 15, uzaklik=0.01),
-        "C": _aday_sonuc([90.0] * 15, uzaklik=0.08),                    # kesişime %5'ten uzak: dışarıda
-        "D": _aday_sonuc([95.0] * 15, uzaklik=0.01, pozisyonda=True),   # pozisyon açık: dışarıda
-    })
-    assert [a["kod"] for a in adaylar] == ["B", "A"]
-    assert adaylar[0]["yakin"] and adaylar[0]["once"] == 0 and adaylar[0]["uzaklik"] == pytest.approx(0.01)
-    # Kesişime yakın hisse yoksa pozisyonu boş tüm hisseler skora göre
-    uzak = pv.yakin_adaylar({"C": _aday_sonuc([90.0] * 15, uzaklik=0.08), "E": _aday_sonuc([70.0] * 15, uzaklik=0.2)})
-    assert [a["kod"] for a in uzak] == ["C", "E"]
-    # Hepsinin pozisyonu açıksa aday yok
-    assert pv.yakin_adaylar({"D": _aday_sonuc([95.0] * 15, pozisyonda=True)}) == []
-
-
-def test_candidate_history_picks_top_score_and_measures_forward_return():
-    a = _aday_sonuc([80.0, 0.0, 0.0])
-    b = _aday_sonuc([90.0, 0.0, 75.0])
-    b["Close"] = b["Open"] - 1.0  # B'nin her kapanışı açılışın altında
-    b["ema_slow"] = b["Close"]
-    b["ema_fast"] = ((1 - A_Y) * b["ema_slow"] - b["Close"] * 1.02 * (A_H - A_Y)) / (1 - A_H)
-    g = pv.aday_gecmisi({"A": a, "B": b}, horizon=2)
-    # 0. gün: B (90) seçilir -> 1. gün açılış 101, 2. gün kapanış 101 -> %0 (artı sayılmaz)
-    # 2. gün: B (75) seçilir -> 3. gün açılış 103, 4. gün kapanış 103 -> %0
-    assert g["secim"] == 2 and g["arti_pct"] == 0.0
-    assert g["ortalama"] == pytest.approx(0.0)
-    assert pv.aday_gecmisi({"A": _aday_sonuc([], pozisyonda=True)})["secim"] == 0
-
-
 def test_cross_price_makes_emas_equal():
     ema_h, ema_y = 98.0, 100.0
     p = pv.kesisim_fiyati(ema_h, ema_y)

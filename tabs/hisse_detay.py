@@ -9,6 +9,7 @@ import bluetsman
 import feed
 import market
 import panel_veri as pv
+import tahmin
 from backtest import run_buy_and_hold, run_macd_strategy, run_rsi_strategy, run_sma_cross_strategy
 from data import (
     DataFetchError,
@@ -38,6 +39,7 @@ from ui.components import (
     section_title,
     score_card,
     skeleton_html,
+    stat_strip,
     strategy_cards,
     subtitle,
     summary_rows,
@@ -150,6 +152,12 @@ from ui_text import (
     ST_STATUS_NONE,
     ST_STATUS_RECENT,
     ST_STATUS_TODAY,
+    RISK_CAPTION,
+    RISK_GROUP,
+    RISK_GROUP_LABEL,
+    RISK_LABEL,
+    RISK_NOTE,
+    RISK_TITLE,
     SUMMARY_CAPTION,
     SUMMARY_ROW_CROSS,
     SUMMARY_ROW_MACD,
@@ -172,6 +180,7 @@ SMA_CROSS_LOOKBACK = 10  # signals.describe_golden_death_cross ile aynı
 SIGNAL_LOOKBACK = 10  # BIST 100 Tarama ile aynı
 HISTORY_ROWS = 10
 HISTORY_HORIZON = 10
+RISK_SINIFI = {"dusuk": "ui-up", "orta": "", "yuksek": "ui-warn", "cok_yuksek": "ui-down"}
 SELL_COLORS = {"sat": t.DOWN_TEXT, "kar_al": t.WARN, "stop": t.STOP}
 
 
@@ -435,6 +444,20 @@ def _render_satis_karti(sonuc: pd.DataFrame, vade: str, provisional: bool) -> No
         # Renk yalnızca bugün sinyal varsa: SAT kırmızı, KAR AL turuncu, STOP mor (Pine'daki gibi); yoksa nötr
         color=SELL_COLORS.get(satis["tur"]) if satis and satis["once"] == 0 else t.TEXT_3,
     )
+
+
+def _render_risk(df: pd.DataFrame) -> None:
+    """Günlük barlardan 10 işlem günlük büyük düşüş ihtimali (tahmin.dusus_riski); vade seçiminden bağımsız."""
+    risk = tahmin.son_risk(pv.girdi(df))
+    if risk is None:
+        return
+    grup = tahmin.risk_grubu(risk)
+    section_title(RISK_TITLE, RISK_CAPTION)
+    stat_strip([
+        metric_html(RISK_LABEL, fmt_pct(risk * 100, 0, signed=False), value_class=RISK_SINIFI[grup]),
+        metric_html(RISK_GROUP_LABEL, RISK_GROUP[grup].capitalize(), value_class=RISK_SINIFI[grup]),
+    ])
+    st.caption(RISK_NOTE)
 
 
 def _render_bluetsman(sonuc: pd.DataFrame | None, vade: str, provisional: bool) -> None:
@@ -714,6 +737,8 @@ def render(device: str, ctx: dict) -> None:
     )
     charts.show_chart(fig, device, key="hd_chart")
     _render_explanations(currency_label)
+
+    _render_risk(feed.with_history(df_tl, gecmis))
 
     _render_bluetsman(sonuc, vade, provisional)
 

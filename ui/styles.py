@@ -261,6 +261,10 @@ footer {{
 }}
 .ui-metric-label {{ font-size: var(--fs-xs); color: var(--text-3); font-weight: 500; }}
 .ui-metric-value {{ font-size: var(--fs-md); font-weight: 650; color: var(--text-1); margin-top: 4px; font-variant-numeric: tabular-nums; }}
+.ui-metric-value.ui-up {{ color: var(--up); }}
+.ui-metric-value.ui-down {{ color: var(--down-text); }}
+.ui-metric-value.ui-accent {{ color: var(--accent-text); }}
+.ui-metric-value.ui-warn {{ color: var(--warn); }}
 .ui-metric-sub {{ font-size: var(--fs-xs); color: var(--text-2); margin-top: 4px; }}
 .ui-metric-sub .ui-badge {{ font-size: 11px; padding: 1px 8px; }}
 
